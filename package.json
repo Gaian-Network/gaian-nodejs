@@ -1,6 +1,6 @@
 {
   "name": "@gaian-network/sdk",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "TypeScript SDK for the Gaian Network v2 API — cross-border crypto-to-fiat payments",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
