@@ -15,6 +15,17 @@
   "files": [
     "dist"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Gaian-Network/gaian-nodejs.git"
+  },
+  "homepage": "https://github.com/Gaian-Network/gaian-nodejs#readme",
+  "bugs": {
+    "url": "https://github.com/Gaian-Network/gaian-nodejs/issues"
+  },
   "scripts": {
     "build": "tsup src/index.ts --format cjs,esm --dts --clean",
     "dev": "tsup src/index.ts --format cjs,esm --dts --watch",
