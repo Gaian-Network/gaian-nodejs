@@ -1,16 +1,6 @@
 # @gaian-network/sdk
 
-TypeScript SDK for the [Gaian Network](https://gaian.network) API — cross-border crypto-to-fiat payments.
-
-## Features
-
-- Full TypeScript types for all requests and responses
-- Two payment flows: **standard** (on-chain signing) and **prefunded** (no signing required)
-- KYC verification link generation and direct submission
-- QR code parsing for VN / PH / BR payment QRs
-- Exchange rate calculation
-- Tenant balance and policy checks
-- Zero runtime dependencies — uses native `fetch` (Node ≥ 18)
+TypeScript SDK for the [Gaian Network](https://gaian.network) **v2 API** — a single signed gateway for user onboarding, KYC, wallets, and crypto-to-fiat payments across Vietnam, Thailand, and other supported markets.
 
 ## Installation
 
@@ -25,326 +15,376 @@ import { GaianClient } from '@gaian-network/sdk';
 
 const client = new GaianClient({
   apiKey: process.env.GAIAN_API_KEY!,
-  environment: 'sandbox', // or 'production'
+  secretKey: process.env.GAIAN_API_SECRET!,
 });
+
+const resp = await client.createUser();
+const userId = resp.data!.userId;
 ```
 
-Get your API key at [client-admin.gaian.network](https://client-admin.gaian.network/).
+Get your API key **and secret** from the [Client Admin Portal](https://client-admin.gaian.network/). Both are shown only once at creation — store them securely, server-side only.
+
+Every method hangs directly off the client — there are no per-resource sub-clients (`client.createUser`, `client.quote`, `client.placeOrder`, ...), not `client.users.register(...)`.
 
 ---
 
-## API reference
+## Environments
 
-### `new GaianClient(options)`
-
-| Option | Type | Required | Default |
-|--------|------|----------|---------|
-| `apiKey` | `string` | Yes | — |
-| `environment` | `'sandbox' \| 'production'` | No | `'sandbox'` |
-| `baseUrls.user` | `string` | No | env default |
-| `baseUrls.payment` | `string` | No | env default |
-| `timeoutMs` | `number` | No | `30000` |
-
----
-
-### `client.users`
-
-#### `register(params)`
-
-Register a new user. Returns the existing user if the wallet address is already registered.
+| Environment | Base URL |
+|---|---|
+| Sandbox (default) | `https://sandbox.gaian.network` |
+| Production | `https://api.gaian.network` |
 
 ```typescript
-const { user } = await client.users.register({
-  walletAddress: 'So11111111111111111111111111111111111111112',
+const client = new GaianClient({
+  apiKey: process.env.GAIAN_API_KEY!,
+  secretKey: process.env.GAIAN_API_SECRET!,
+  environment: 'production', // defaults to 'sandbox'
 });
-// user.id, user.walletAddress, user.createdAt
-```
-
-#### `getById(id)`
-
-```typescript
-const { data: user } = await client.users.getById(123);
-// user.kycStatus, user.firstName, user.kyc.markets, ...
-```
-
-#### `getByWallet(walletAddress)`
-
-```typescript
-const { data: user } = await client.users.getByWallet('So111...');
-```
-
-#### `getMarkets(walletAddress)`
-
-Get per-market KYC approval status.
-
-```typescript
-const { data } = await client.users.getMarkets('So111...');
-// data.markets.VN.status, data.markets.PH.status, ...
-```
-
-#### `getOrdersByIdentifier(identifier, params?)`
-
-Paginated order history by user ID or email.
-
-```typescript
-const { data } = await client.users.getOrdersByIdentifier('user@example.com', {
-  page: 1,
-  limit: 20,
-  status: 'completed',
-});
-// data.orders.items, data.orders.pagination
-```
-
-#### `getOrdersByWallet(walletAddress, params?)`
-
-```typescript
-const { data } = await client.users.getOrdersByWallet('So111...', { page: 1 });
 ```
 
 ---
 
-### `client.kyc`
+## Authentication
 
-#### `generateLink(params)`
+Every request is HMAC-signed — there's no static API-key header. Each key has a **public key** (`apiKey`) and a **secret** (`secretKey`); the client signs every outgoing request automatically:
 
-Generate a time-limited KYC verification link (Sumsub). Redirect the user to `websdkUrl`.
-
-```typescript
-const { websdkUrl } = await client.kyc.generateLink({
-  walletAddress: 'So111...',
-});
-window.location.href = websdkUrl; // redirect user
+```
+message   = apiKey + method + path + query + canonicalBody + timestamp
+signature = base64url( HMAC_SHA256(secretKey, message) )
 ```
 
-> **Do not cache** `websdkUrl` — generate a fresh link each time.
+where `canonicalBody` is the JSON body with top-level keys sorted alphabetically and compact-serialized (empty string for GET/no body). This is implemented in `signer.ts` — you never need to call it directly, `GaianClient` handles signing for you.
 
-#### `submit(params)`
-
-Submit KYC data directly when you have already collected identity documents.
-
-```typescript
-const result = await client.kyc.submit({
-  userWalletAddress: 'So111...',
-  userEmail: 'user@example.com',
-  firstName: 'Nguyen',
-  lastName: 'Van A',
-  dateOfBirth: '1990-01-15',
-  gender: 'male',
-  nationality: 'VN',
-  type: 'ID_CARD',
-  nationalId: '012345678901',
-  issueDate: '2015-01-01',
-  expiryDate: '2025-01-01',
-  addressLine1: '123 Le Loi',
-  addressLine2: 'Quan 1',
-  city: 'Ho Chi Minh',
-  state: 'Ho Chi Minh',
-  zipCode: '700000',
-  // base64 data URLs: data:image/jpeg;base64,...
-  frontIdImage: 'data:image/jpeg;base64,...',
-  backIdImage: 'data:image/jpeg;base64,...',
-  holdIdImage: 'data:image/jpeg;base64,...',
-  phoneNumber: '0901234567',
-  phoneCountryCode: '+84',
-});
-```
-
-> Max request body size is **10 MB**. Supported image formats: `jpeg`, `png`, `gif`, `webp`.
-
----
-
-### `client.payments`
-
-#### `placeOrder(params)` — Standard flow
-
-Place an order using an on-chain transaction.
-
-```typescript
-const order = await client.payments.placeOrder({
-  qrString: '00020101021238570010A0000007...',
-  amount: 500000,          // fiat amount (VND)
-  cryptoCurrency: 'USDC',
-  fromAddress: 'So111...',
-  chain: 'Solana',         // optional, defaults to Solana
-  fiatCurrency: 'VND',     // optional, auto-detected from QR
-});
-// order.orderId, order.cryptoTransferInfo, order.cryptoAmount
-```
-
-After calling `placeOrder`, use `order.cryptoTransferInfo` to build and sign a **legacy Solana transaction** (not VersionedTransaction), then call `verifyOrder`.
-
-#### `placeOrderPrefund(params)` — Prefunded flow
-
-Deduct from tenant's pre-loaded balance. No on-chain signing required.
-
-```typescript
-const order = await client.payments.placeOrderPrefund({
-  qrString: '00020101021238570010A0000007...',
-  amount: 500000,
-  cryptoCurrency: 'USDC',
-  fromAddress: 'So111...',
-});
-// proceed directly to polling
-```
-
-#### `verifyOrder(params)`
-
-Submit the transaction hash after broadcasting the on-chain transaction.
-
-```typescript
-const result = await client.payments.verifyOrder({
-  orderId: order.orderId,
-  transactionProof: 'txSignatureOrHash...', // 66–100 chars
-});
-// result.status: 'verified' | 'failed' | 'pending'
-// result.bankTransferStatus: 'queued' | 'failed'
-```
-
-#### `getOrderStatus(orderId)`
-
-Poll until `status` is `'completed'` or `'failed'`.
-
-```typescript
-const status = await client.payments.getOrderStatus(order.orderId);
-// status.status, status.fiatAmount, status.transactionHash, ...
-```
-
----
-
-### `client.exchange`
-
-#### `calculate(params)`
-
-Get the crypto equivalent for a fiat amount before placing an order.
-
-```typescript
-const { exchangeInfo } = await client.exchange.calculate({
-  amount: 500000,
-  country: 'VN',
-  chain: 'Solana',
-  token: 'USDC',
-});
-// exchangeInfo.cryptoAmount, exchangeInfo.exchangeRate, exchangeInfo.feeAmount
-```
-
----
-
-### `client.qr`
-
-#### `parse(params)`
-
-Parse a merchant QR string and extract payment details.
-
-```typescript
-const { qrInfo } = await client.qr.parse({
-  qrString: '00020101021238570010A0000007...',
-  country: 'VN', // optional hint
-});
-// qrInfo.isValid, qrInfo.bankBin, qrInfo.accountNumber, qrInfo.beneficiaryName
-```
-
----
-
-### `client.tenant`
-
-#### `getBalance(currency?)`
-
-```typescript
-const balance = await client.tenant.getBalance('USDC');
-// balance.availableBalance, balance.walletAddress, balance.chain
-```
-
-#### `getTotalSpent()`
-
-```typescript
-const { totalSpent, limit } = await client.tenant.getTotalSpent();
-```
-
-#### `checkPolicy(params)`
-
-Check if a wallet is allowed to transact in a given country.
-
-```typescript
-const policy = await client.tenant.checkPolicy({
-  walletAddress: 'So111...',
-  countryCode: 'VN',
-});
-// policy.isAllowed, policy.tier ('KYC' | 'NON_KYC'), policy.limits.perTransaction
-```
+> **Never** hardcode the API key/secret or expose them in client-side code. Signatures must be generated on your backend.
 
 ---
 
 ## Payment flows
 
-### Standard payment (end-to-end)
+### Standard flow (on-chain signing required)
+
+```
+quote (or parseQr first) → placeOrder → sign & broadcast the returned transaction
+→ verifyOrder → getOrderStatus (poll until terminal)
+```
+
+### Prefunded flow (no on-chain signing, settles from tenant balance)
+
+```
+quotePrefund → placePrefundedOrder → getOrderStatus (poll)
+```
+
+### Direct bank-transfer flow (production only, no QR code)
+
+```
+listBanks → verifyAccount (recommended) → quoteDirect (or quoteDirectPrefund)
+→ placeOrder (or placePrefundedOrder) → verifyOrder (on-chain variant only) → getOrderStatus
+```
+
+A `quoteDirect`/`quote` quote must be consumed by `placeOrder`; a `quoteDirectPrefund`/`quotePrefund` quote must be consumed by `placePrefundedOrder` — cross-use is rejected by the API. Quotes are single-use with a short TTL (~120s).
+
+---
+
+## Usage
+
+### Users
+
+#### Create a user
 
 ```typescript
-import { GaianClient, GaianError } from '@gaian-network/sdk';
+const resp = await client.createUser();
+const userId = resp.data!.userId;
+```
 
-const client = new GaianClient({ apiKey: process.env.GAIAN_API_KEY! });
+No wallet or KYC data is attached at creation time — link a wallet and submit KYC afterward using the returned `userId`.
 
-async function pay(walletAddress: string, qrString: string) {
-  // 1. Check KYC
-  const policy = await client.tenant.checkPolicy({ walletAddress, countryCode: 'VN' });
-  if (!policy.isAllowed) throw new Error(policy.reason ?? 'Payment not allowed');
+#### Get a user by ID or wallet
 
-  // 2. Place order
-  const order = await client.payments.placeOrder({
-    qrString,
-    amount: 500_000,
-    cryptoCurrency: 'USDC',
-    fromAddress: walletAddress,
-    chain: 'Solana',
-  });
+```typescript
+const resp = await client.getUserById({ userId });
 
-  // 3. Build + sign + broadcast transaction using order.cryptoTransferInfo
-  const txSignature = await signAndSendTransaction(order.cryptoTransferInfo);
+const resp2 = await client.getUserByWallet({ walletAddress: '0xWalletAddress' });
+```
 
-  // 4. Verify
-  await client.payments.verifyOrder({
-    orderId: order.orderId,
-    transactionProof: txSignature,
-  });
+#### Check market access
 
-  // 5. Poll until complete
-  return pollOrderStatus(client, order.orderId);
-}
-
-async function pollOrderStatus(client: GaianClient, orderId: string) {
-  while (true) {
-    const status = await client.payments.getOrderStatus(orderId);
-    if (status.status === 'completed' || status.status === 'failed') return status;
-    await new Promise(r => setTimeout(r, 3_000));
-  }
+```typescript
+const resp = await client.getMarkets({ userId });
+if (resp.data!.markets['VN']?.status !== 'APPROVED') {
+  console.log('Vietnam market not available');
 }
 ```
 
-### Prefunded payment
+| `MarketStatus` | Description |
+|---|---|
+| `MarketApproved` | Approved for payments in this market |
+| `MarketPending` | KYC/verification in progress |
+| `MarketNotStarted` | Nothing submitted yet for this market |
+| `MarketRejected` | Rejected — check `rejectReason` (populated for PH/BR only) |
+
+#### List / get orders
 
 ```typescript
-const order = await client.payments.placeOrderPrefund({
-  qrString,
-  amount: 500_000,
-  cryptoCurrency: 'USDC',
-  fromAddress: walletAddress,
+const resp = await client.listUserOrders({
+  userId,
+  page: 1,
+  pageSize: 20,
+  status: 'completed', // optional filter
 });
-// No verifyOrder needed — go straight to polling
-const final = await pollOrderStatus(client, order.orderId);
+for (const o of resp.data) {
+  console.log(o.orderId, o.status, o.fiatAmount, o.fiatCurrency);
+}
+console.log('total:', resp.pagination.totalCount);
+
+const order = await client.getUserOrder({ userId, orderId });
 ```
 
-### KYC flow
+---
+
+### Wallets
 
 ```typescript
-// Check market status first
-const { data } = await client.users.getMarkets(walletAddress);
-const vnStatus = data.markets['VN']?.status;
+const wallet = await client.createWallet({
+  userId,
+  address: '0xWalletAddress',
+  chain: 'base',
+});
+// the first wallet added for a user becomes primary automatically
 
-if (vnStatus !== 'approved') {
-  // Generate a fresh KYC link and redirect
-  const { websdkUrl } = await client.kyc.generateLink({ walletAddress });
-  window.location.href = websdkUrl;
+const resp = await client.listWallets({ userId });
+for (const w of resp.data ?? []) {
+  console.log(w.address, w.chain, w.isPrimary);
 }
 ```
+
+---
+
+### KYC
+
+#### Hosted KYC link
+
+The returned URL is time-limited. Generate it on demand — do not cache.
+
+```typescript
+const resp = await client.generateKycLink({
+  userId,
+  callbackUrl: 'https://myapp.com/kyc/callback', // optional
+});
+// Redirect the user to resp.data!.url
+```
+
+#### Submit KYC information directly
+
+```typescript
+const resp = await client.submitKyc({
+  userId,
+  firstName: 'Nguyen',
+  lastName: 'Van A',
+  email: 'user@example.com',
+  gender: 'male',
+  dateOfBirth: '1990-01-15',
+  nationality: 'VN',
+  nationalId: '012345678901',
+  type: 'ID_CARD',
+  expiryDate: '2025-01-01',
+  addressLine1: '123 Le Loi',
+  city: 'Ho Chi Minh City',
+  countryOfResidence: 'VN',
+  occupation: 'OCC9',
+  phoneCountryCode: '+84',
+  phoneNumber: '912345678',
+  frontIdImage: '<base64>',
+  backIdImage: '<base64>',
+  holdIdImage: '<base64>',
+});
+console.log(resp.data!.kycStatus);
+```
+
+`frontIdImage`/`backIdImage`/`holdIdImage` are optional — omit them entirely if the flow doesn't require ID images at submission time.
+
+#### Update KYC information
+
+All fields are optional — only the fields you set are sent/updated.
+
+```typescript
+const resp = await client.updateKyc({ userId, email: 'updated@example.com' });
+```
+
+---
+
+### Organization
+
+```typescript
+const resp = await client.getOrganizationBalance();
+console.log(`${resp.data!.availableBalance} ${resp.data!.currency} available`);
+```
+
+Restricted to tenants on the prefund billing model.
+
+---
+
+### Payments
+
+#### Parse a QR code
+
+```typescript
+const resp = await client.parseQr({ qrString });
+// country is an optional ISO-3166-1 alpha-2 hint:
+const resp2 = await client.parseQr({ qrString, country: 'VN' });
+
+console.log(resp.data!.bankBin, resp.data!.accountNumber);
+```
+
+#### Create a quote
+
+```typescript
+const resp = await client.quote({
+  qrString,
+  amount: 500000, // fiat amount
+  chainId: ChainSolana,
+  settlementCurrency: 'USDC',
+  userId,
+});
+const quoteId = resp.data!.quoteId;
+```
+
+| `ChainID` | Chain |
+|---|---|
+| `ChainEthereum` | Ethereum (1) |
+| `ChainOptimism` | Optimism (10) |
+| `ChainBSC` | BSC (56) |
+| `ChainPolygon` | Polygon (137) |
+| `ChainBase` | Base (8453) |
+| `ChainArbitrum` | Arbitrum (42161) |
+| `ChainSolana` | Solana (101) |
+
+Prefunded quote (no on-chain step, no `chainId`):
+
+```typescript
+const resp = await client.quotePrefund({
+  qrString,
+  amount: 500000,
+  settlementCurrency: 'USDC',
+  userId,
+});
+```
+
+Direct bank-transfer quote (no QR code, production only — see `listBanks`/`verifyAccount` below):
+
+```typescript
+const resp = await client.quoteDirect({
+  accountNumber: '0123456789',
+  code: bankCode, // from listBanks
+  amount: 500000,
+  country: 'VN',
+  chainId: ChainSolana,
+  settlementCurrency: 'USDC',
+  userId, // exactly one of userId/walletAddress/email
+});
+
+// or, prefunded:
+const resp2 = await client.quoteDirectPrefund({ /* same, minus chainId */ });
+```
+
+#### Place an order
+
+```typescript
+const resp = await client.placeOrder({ quoteId });
+
+// resp.data!.encodedTransaction is what you sign and broadcast on-chain.
+const txHash = await broadcastTransaction(resp.data!.encodedTransaction);
+```
+
+Prefunded order (no on-chain step — go straight to polling `getOrderStatus`):
+
+```typescript
+const resp = await client.placePrefundedOrder({ quoteId });
+```
+
+#### Verify the on-chain transaction
+
+```typescript
+const resp = await client.verifyOrder({ orderId, transactionHash: txHash });
+```
+
+> **The API returns HTTP 200 even when verification did not succeed.** A resolved promise does **not** mean the payment is confirmed — always branch on `resp.data!.status`:
+
+```typescript
+switch (resp.data!.status) {
+  case VerifyVerified:
+    // confirmed — poll getOrderStatus for settlement
+    break;
+  case VerifyPending:
+    // transaction hasn't propagated on-chain yet — resubmit the same transactionHash shortly
+    break;
+  case VerifyFailed:
+    console.error('verification failed:', resp.data!.message);
+    break;
+}
+```
+
+#### Poll order status
+
+```typescript
+for (;;) {
+  const resp = await client.getOrderStatus({ orderId });
+  if (isTerminal(resp.data!.status)) {
+    console.log('final status:', resp.data!.statusLabel);
+    break;
+  }
+  await new Promise((r) => setTimeout(r, 3000));
+}
+```
+
+| `OrderStatus` | Label | Terminal? |
+|---|---|---|
+| `OrderPending` (0) | `pending` | no |
+| `OrderAwaitingDeposit` (1) | `awaiting_deposit` | no |
+| `OrderPaymentReceived` (2) | `payment_received` | no |
+| `OrderQueued` (3) | `queued` | no |
+| `OrderProcessing` (4) | `processing` | no |
+| `OrderCompleted` (10) | `completed` | **yes** |
+| `OrderFailed` (20) | `failed` | **yes** |
+| `OrderCancelled` (21) | `cancelled` | **yes** |
+| `OrderExpired` (22) | `expired` | **yes** |
+| `OrderUnknown` (99) | `unknown` | no |
+
+`VerifyStatus` (returned by `verifyOrder`) is a **separate type** from `OrderStatus` — their integer values overlap (both have a `1`) but mean different things. Don't compare across the two.
+
+---
+
+### Banks (direct bank transfer)
+
+Production only — not available in sandbox.
+
+```typescript
+const resp = await client.listBanks({ country: 'VN' });
+for (const b of resp.data!.banks) {
+  console.log(b.code, b.name); // b.code is what quoteDirect/verifyAccount expect
+}
+
+const verify = await client.verifyAccount({
+  accountNumber: '0123456789',
+  code: bankCode,
+  country: 'VN',
+});
+```
+
+> A failed verification (bad account number) is **not** an error — it returns HTTP 200 with `valid: false` and `accountName: null`. Check `resp.data!.valid`, not just whether the call threw.
+
+---
+
+## Response envelopes
+
+Every method returns one of two generic wrappers (`response.ts`):
+
+- **`UserResponse<T>`** — `{data, requestId}` — used by User/KYC/Wallet/Organization endpoints.
+- **`PaymentResponse<T>`** — `{success, requestId, data}` — used by Payment endpoints (`parseQr`, `quote*`, `placeOrder*`, `verifyOrder`, `getOrderStatus`, `listBanks`, `verifyAccount`).
+
+`listUserOrders` is the one exception — its response has `data`/`pagination`/`requestId` as siblings at the top level, so it returns `ListUserOrdersResponse` directly instead of a wrapped envelope.
+
+Check each feature file's doc comment if you're unsure which shape applies.
 
 ---
 
@@ -356,7 +396,7 @@ All errors thrown are instances of `GaianError`:
 import { GaianError } from '@gaian-network/sdk';
 
 try {
-  await client.users.getById(999);
+  await client.getUserById({ userId: 'does-not-exist' });
 } catch (err) {
   if (err instanceof GaianError) {
     console.log(err.code);       // 'NOT_FOUND' | 'UNAUTHORIZED' | 'BAD_REQUEST' | ...
@@ -367,34 +407,33 @@ try {
 }
 ```
 
+v2 has two distinct error body shapes depending on which backing service handled the request — the SDK handles both transparently:
+- User/KYC/Wallet/Organization endpoints: flat `{message}`.
+- Payment endpoints: `{success:false, error:{code,message,details}}`.
+
 | `code` | HTTP status | When |
 |--------|------------|------|
-| `UNAUTHORIZED` | 401 | Missing or invalid API key |
+| `UNAUTHORIZED` | 401 | Missing or invalid signature/API key |
 | `FORBIDDEN` | 403 | Valid key, insufficient permissions |
-| `NOT_FOUND` | 404 | User or order does not exist |
+| `NOT_FOUND` | 404 | Resource does not exist |
 | `BAD_REQUEST` | 400 | Invalid request parameters |
-| `CONFLICT` | 409 | Resource already exists (user registration) |
+| `CONFLICT` | 409 | Duplicate resource or conflicting state, e.g. an already-consumed quote |
 | `SERVER_ERROR` | 5xx | Gaian server error — retry with backoff |
 | `NETWORK_ERROR` | — | Network timeout or connection failure |
 
 ---
 
-## Environments
-
-| Environment | User API | Payment API |
-|-------------|----------|-------------|
-| `sandbox` | `https://dev-user.gaian-dev.network` | `https://dev-payments.gaian-dev.network` |
-| `production` | `https://user.gaian-dev.network` | `https://payments.gaian-dev.network` |
-
-Override base URLs for testing or proxying:
+## Configuration
 
 ```typescript
 const client = new GaianClient({
-  apiKey: 'test-key',
-  baseUrls: {
-    user: 'http://localhost:3001',
-    payment: 'http://localhost:3002',
-  },
+  apiKey: process.env.GAIAN_API_KEY!,
+  secretKey: process.env.GAIAN_API_SECRET!,
+  environment: 'sandbox',    // or 'production'
+  baseUrl: 'http://localhost:4000', // override, e.g. for local proxies or tests
+  fetch: myFetchImpl,        // custom fetch — how you inject timeouts/proxies/mocks
+  logger: myLogger,          // optional: implement { info, error, debug }
+  debug: true,               // log request/response via the logger
 });
 ```
 
@@ -402,7 +441,7 @@ const client = new GaianClient({
 
 ## Requirements
 
-- Node.js ≥ 18 (native `fetch`)
+- Node.js ≥ 18 (native `fetch`, `crypto.randomUUID`, `crypto.createHmac`)
 - TypeScript ≥ 5.0 (for `exactOptionalPropertyTypes`)
 
 ## License
