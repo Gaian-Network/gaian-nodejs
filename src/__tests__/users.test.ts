@@ -1,97 +1,89 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { GaianError } from '../GaianError';
-import { makeClient, mockFetch, mockOk, mockError, getCall } from './helpers';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { MarketApproved } from '../user_markets';
+import { getCall, makeClient, mockFetch, mockOk } from './helpers';
 
-const gaian = makeClient();
+beforeEach(() => {
+  mockFetch.mockReset();
+});
 
-beforeEach(() => mockFetch.mockReset());
+describe('listUserOrders', () => {
+  it('returns the unwrapped envelope (data/pagination as siblings of requestId, no extra nesting)', async () => {
+    const client = makeClient();
+    mockOk({
+      requestId: 'req_1',
+      data: [{ orderId: 'ord_1', status: 'completed' }],
+      pagination: { page: 1, pageSize: 20, totalCount: 1, totalPages: 1 },
+    });
 
-describe('users.register', () => {
-  it('posts to the user API with wallet address', async () => {
-    mockOk({ status: 'ok', message: 'created', user: { id: 1, walletAddress: '0xABC', createdAt: null, updatedAt: null } });
+    const resp = await client.listUserOrders({ userId: 'usr_1' });
 
-    const res = await gaian.users.register({ walletAddress: '0xABC' });
+    expect(resp.requestId).toBe('req_1');
+    expect(resp.data).toHaveLength(1);
+    expect(resp.data[0]?.orderId).toBe('ord_1');
+    expect(resp.pagination.totalCount).toBe(1);
+  });
 
-    expect(res.user.id).toBe(1);
+  it('builds the query from page/pageSize/status, sorted alphabetically', async () => {
+    const client = makeClient();
+    mockOk({ requestId: 'req_1', data: [], pagination: { page: 1, pageSize: 20, totalCount: 0, totalPages: 0 } });
+
+    await client.listUserOrders({ userId: 'usr_1', page: 2, pageSize: 10, status: 'completed' });
+
+    const [url] = getCall();
+    expect(url).toBe(
+      'https://sandbox.gaian.network/api/v2/users/usr_1/orders?page=2&page_size=10&status=completed',
+    );
+  });
+});
+
+describe('getMarkets', () => {
+  it('exposes per-market gating status keyed by country code', async () => {
+    const client = makeClient();
+    mockOk({ requestId: 'req_1', data: { markets: { VN: { status: 'APPROVED' } } } });
+
+    const resp = await client.getMarkets({ userId: 'usr_1' });
+
+    expect(resp.data?.markets['VN']?.status).toBe(MarketApproved);
+  });
+});
+
+describe('submitKyc / updateKyc', () => {
+  it('excludes userId from the request body (it only appears in the path)', async () => {
+    const client = makeClient();
+    mockOk({ requestId: 'req_1', data: { userId: 'usr_1', email: 'a@b.com', kycStatus: 'PROCESSING' } });
+
+    await client.submitKyc({
+      userId: 'usr_1',
+      firstName: 'A',
+      lastName: 'B',
+      email: 'a@b.com',
+      gender: 'male',
+      dateOfBirth: '1990-01-01',
+      nationality: 'VN',
+      nationalId: '123',
+      type: 'ID_CARD',
+      expiryDate: '2030-01-01',
+      addressLine1: 'x',
+      city: 'HCMC',
+      countryOfResidence: 'VN',
+      occupation: 'OCC9',
+      phoneCountryCode: '+84',
+      phoneNumber: '912345678',
+    });
+
     const [url, init] = getCall();
-    expect(url).toContain('dev-user.gaian-dev.network');
-    expect(url).toContain('api/v1/user/register');
-    expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body as string)).toEqual({ walletAddress: '0xABC' });
+    expect(url).toBe('https://sandbox.gaian.network/api/v2/users/usr_1/kyc');
+    expect(JSON.parse(init.body as string)).not.toHaveProperty('userId');
   });
 
-  it('throws GaianError on 409 conflict', async () => {
-    mockError(409, { message: 'wallet already registered' });
+  it('sends updateKyc as a PATCH with only the provided fields', async () => {
+    const client = makeClient();
+    mockOk({ requestId: 'req_1', data: {} });
 
-    await expect(gaian.users.register({ walletAddress: '0xABC' }))
-      .rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 });
-  });
-});
+    await client.updateKyc({ userId: 'usr_1', email: 'new@example.com' });
 
-describe('users.getById', () => {
-  it('sends GET with user id in path', async () => {
-    mockOk({ status: 'ok', data: { id: 42 } });
-
-    await gaian.users.getById(42);
-
-    const [url] = getCall();
-    expect(url).toContain('/api/v1/users/42');
-  });
-});
-
-describe('users.getByWallet', () => {
-  it('sends wallet address as query param', async () => {
-    mockOk({ status: 'ok', data: { id: 1 } });
-
-    await gaian.users.getByWallet('0xDEF');
-
-    const [url] = getCall();
-    expect(url).toContain('walletAddress=0xDEF');
-  });
-});
-
-describe('users.getMarkets', () => {
-  it('sends wallet address as query param', async () => {
-    mockOk({ status: 'ok', data: { markets: {} } });
-
-    await gaian.users.getMarkets('0xABC');
-
-    const [url] = getCall();
-    expect(url).toContain('walletAddress=0xABC');
-    expect(url).toContain('users/markets');
-  });
-});
-
-describe('users.getOrdersByIdentifier', () => {
-  it('URL-encodes the identifier and passes pagination params', async () => {
-    mockOk({ status: 'ok', data: { user: {}, orders: { items: [], pagination: {} } } });
-
-    await gaian.users.getOrdersByIdentifier('user@example.com', { page: 2, limit: 5 });
-
-    const [url] = getCall();
-    expect(url).toContain(encodeURIComponent('user@example.com'));
-    expect(url).toContain('page=2');
-    expect(url).toContain('limit=5');
-  });
-});
-
-describe('users.getOrdersByWallet', () => {
-  it('URL-encodes wallet and passes status filter', async () => {
-    mockOk({ status: 'ok', data: { user: {}, orders: { items: [], pagination: {} } } });
-
-    await gaian.users.getOrdersByWallet('0xABC', { status: 'completed' });
-
-    const [url] = getCall();
-    expect(url).toContain('0xABC');
-    expect(url).toContain('status=completed');
-  });
-});
-
-describe('GaianError — auth errors', () => {
-  it('throws UNAUTHORIZED on 401', async () => {
-    mockError(401);
-    const err = await gaian.users.getById(1).catch(e => e);
-    expect(err).toBeInstanceOf(GaianError);
-    expect(err.code).toBe('UNAUTHORIZED');
+    const [, init] = getCall();
+    expect(init.method).toBe('PATCH');
+    expect(init.body).toBe('{"email":"new@example.com"}');
   });
 });

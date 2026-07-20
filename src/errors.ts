@@ -3,11 +3,11 @@
  *
  * | Code | Cause |
  * |---|---|
- * | `UNAUTHORIZED` | Missing or invalid API key (HTTP 401) |
+ * | `UNAUTHORIZED` | Missing or invalid signature/API key (HTTP 401) |
  * | `FORBIDDEN` | Valid key but insufficient permissions (HTTP 403) |
  * | `NOT_FOUND` | Resource does not exist (HTTP 404) |
  * | `BAD_REQUEST` | Invalid request payload (HTTP 400) |
- * | `CONFLICT` | Duplicate resource or conflicting state (HTTP 409) |
+ * | `CONFLICT` | Duplicate resource or conflicting state, e.g. an already-consumed quote (HTTP 409) |
  * | `SERVER_ERROR` | Gaian server error (HTTP 5xx) |
  * | `NETWORK_ERROR` | Request never reached the server (timeout, DNS, …) |
  * | `UNKNOWN` | Any other HTTP status code |
@@ -30,7 +30,7 @@ export type GaianErrorCode =
  * import { GaianError } from '@gaian-network/sdk';
  *
  * try {
- *   await gaian.payments.placeOrder(params);
+ *   await client.placeOrder({ quoteId });
  * } catch (err) {
  *   if (err instanceof GaianError) {
  *     console.error(err.code, err.statusCode, err.message);
@@ -62,11 +62,27 @@ export class GaianError extends Error {
   }
 }
 
+/**
+ * v2 has two distinct error body shapes depending on which backing
+ * service handled the request:
+ *   - User/KYC/Wallet/Organization endpoints: flat `{message}`.
+ *   - Payment endpoints: `{success:false, error:{code,message,details}}`.
+ * Handle both.
+ */
 function extractMessage(body: unknown): string | undefined {
   if (typeof body !== 'object' || body === null) return undefined;
   const b = body as Record<string, unknown>;
-  const msg = b['message'] ?? b['error'];
-  return typeof msg === 'string' ? msg : undefined;
+
+  if (typeof b['message'] === 'string') return b['message'];
+
+  const nestedError = b['error'];
+  if (typeof nestedError === 'string') return nestedError;
+  if (typeof nestedError === 'object' && nestedError !== null) {
+    const msg = (nestedError as Record<string, unknown>)['message'];
+    if (typeof msg === 'string') return msg;
+  }
+
+  return undefined;
 }
 
 function statusToCode(status: number): GaianErrorCode {

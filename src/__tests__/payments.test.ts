@@ -1,103 +1,75 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { makeClient, mockFetch, mockOk, mockError, getCall } from './helpers';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { isTerminal, OrderCompleted, OrderPending } from '../payment_get_order_status';
+import { VerifyFailed, VerifyPending, VerifyVerified } from '../payment_verify_order';
+import { getCall, makeClient, mockFetch, mockOk } from './helpers';
 
-const gaian = makeClient();
+beforeEach(() => {
+  mockFetch.mockReset();
+});
 
-beforeEach(() => mockFetch.mockReset());
-
-const baseOrderResponse = {
-  orderId: 'ord_123',
-  status: 'awaiting_crypto_transfer',
-  fiatAmount: 230000,
-  fiatCurrency: 'VND',
-  cryptoAmount: 10,
-  cryptoCurrency: 'USDC',
-  exchangeRate: 23000,
-  qrInfo: {},
-  cryptoTransferInfo: {},
-  timestamp: '2024-01-01T00:00:00Z',
-};
-
-describe('payments.placeOrder', () => {
-  it('posts to placeOrder and returns order details', async () => {
-    mockOk(baseOrderResponse);
-
-    const res = await gaian.payments.placeOrder({
-      qrString: 'vn-qr-string',
-      amount: 10,
-      cryptoCurrency: 'USDC',
-      fromAddress: '0xABC',
-      chain: 'Solana',
+describe('quote flow', () => {
+  it('quote sends chainId and returns a PaymentResponse envelope', async () => {
+    const client = makeClient();
+    mockOk({
+      success: true,
+      requestId: 'req_1',
+      data: { quoteId: 'quote_1', route: { routeId: 1 }, fiatAmount: 500000, fiatCurrency: 'VND' },
     });
 
-    expect(res.orderId).toBe('ord_123');
-    expect(res.fiatCurrency).toBe('VND');
-
-    const [url, init] = getCall();
-    expect(url).toContain('api/v1/placeOrder');
-    expect(url).not.toContain('prefund');
-    const body = JSON.parse(init.body as string);
-    expect(body.cryptoCurrency).toBe('USDC');
-    expect(body.chain).toBe('Solana');
-  });
-
-  it('throws GaianError on 400', async () => {
-    mockError(400, { message: 'invalid qr string' });
-
-    await expect(
-      gaian.payments.placeOrder({ qrString: 'bad', amount: 10, cryptoCurrency: 'USDC', fromAddress: '0xABC' }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-  });
-});
-
-describe('payments.placeOrderPrefund', () => {
-  it('posts to the prefund endpoint without chain field', async () => {
-    mockOk({ ...baseOrderResponse, isPrefunded: true });
-
-    const res = await gaian.payments.placeOrderPrefund({
-      qrString: 'vn-qr-string',
-      amount: 10,
-      cryptoCurrency: 'USDC',
-      fromAddress: '0xABC',
+    const resp = await client.quote({
+      qrString: 'qr',
+      amount: 500000,
+      chainId: 101,
+      settlementCurrency: 'USDC',
+      userId: 'usr_1',
     });
 
-    expect(res.isPrefunded).toBe(true);
+    expect(resp.success).toBe(true);
+    expect(resp.data?.quoteId).toBe('quote_1');
+    const [, init] = getCall();
+    expect(JSON.parse(init.body as string)).toMatchObject({ chainId: 101, qrString: 'qr' });
+  });
+
+  it('placeOrder sends only quoteId', async () => {
+    const client = makeClient();
+    mockOk({ success: true, requestId: 'req_1', data: { orderId: 'ord_1' } });
+
+    await client.placeOrder({ quoteId: 'quote_1' });
+
     const [url, init] = getCall();
-    expect(url).toContain('placeOrder/prefund');
-    const body = JSON.parse(init.body as string);
-    expect(body.chain).toBeUndefined();
+    expect(url).toBe('https://sandbox.gaian.network/api/v2/orders');
+    expect(init.body).toBe('{"quoteId":"quote_1"}');
   });
 });
 
-describe('payments.verifyOrder', () => {
-  it('posts orderId and transactionProof', async () => {
-    mockOk({ orderId: 'ord_123', status: 'verified', transactionHash: '0xTX', message: 'ok', bankTransferStatus: 'queued' });
+describe('verifyOrder', () => {
+  it('resolves (HTTP 200) even when verification did not succeed — callers must branch on data.status', async () => {
+    const client = makeClient();
+    mockOk({
+      success: true,
+      requestId: 'req_1',
+      data: { orderId: 'ord_1', status: VerifyFailed, statusLabel: 'failed', transactionHash: '0xabc', message: 'insufficient funds' },
+    });
 
-    const res = await gaian.payments.verifyOrder({ orderId: 'ord_123', transactionProof: '0xTX' });
+    const resp = await client.verifyOrder({ orderId: 'ord_1', transactionHash: '0xabc' });
 
-    expect(res.status).toBe('verified');
-    const [url, init] = getCall();
-    expect(url).toContain('api/v1/verifyOrder');
-    expect(JSON.parse(init.body as string)).toMatchObject({ orderId: 'ord_123', transactionProof: '0xTX' });
+    expect(resp.data?.status).toBe(VerifyFailed);
+    expect(resp.data?.status).not.toBe(VerifyVerified);
   });
 
-  it('throws GaianError on 404 when order not found', async () => {
-    mockError(404, { message: 'order not found' });
+  it('VerifyPending signals the caller should resubmit, not treat it as success', async () => {
+    const client = makeClient();
+    mockOk({ success: true, requestId: 'req_1', data: { orderId: 'ord_1', status: VerifyPending, statusLabel: 'pending', transactionHash: '0xabc', message: '' } });
 
-    await expect(gaian.payments.verifyOrder({ orderId: 'bad', transactionProof: '0xTX' }))
-      .rejects.toMatchObject({ code: 'NOT_FOUND', statusCode: 404 });
+    const resp = await client.verifyOrder({ orderId: 'ord_1', transactionHash: '0xabc' });
+
+    expect(resp.data?.status).toBe(VerifyPending);
   });
 });
 
-describe('payments.getOrderStatus', () => {
-  it('sends orderId as query param and returns status', async () => {
-    mockOk({ ...baseOrderResponse, status: 'completed', id: 1, userId: null, paymentMethod: 'qr', transactionHash: null, walletAddress: null, network: null, expiresAt: '2024-01-01T01:00:00Z', bankTransactionReference: { requestId: null, requestDate: null }, createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:05:00Z' });
-
-    const res = await gaian.payments.getOrderStatus('ord_123');
-
-    expect(res.status).toBe('completed');
-    const [url] = getCall();
-    expect(url).toContain('api/v1/status');
-    expect(url).toContain('orderId=ord_123');
+describe('getOrderStatus / isTerminal', () => {
+  it('OrderCompleted is terminal, OrderPending is not', () => {
+    expect(isTerminal(OrderCompleted)).toBe(true);
+    expect(isTerminal(OrderPending)).toBe(false);
   });
 });
