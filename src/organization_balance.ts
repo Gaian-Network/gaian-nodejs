@@ -10,7 +10,7 @@ export interface GetOrganizationBalanceResponse {
   availableBalance: string;
   totalSpent: string;
   pendingSettlement: string;
-  walletAddress: string;
+  walletAddress: string | null;
   chain: string | null;
 }
 

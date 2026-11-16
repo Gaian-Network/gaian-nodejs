@@ -138,7 +138,7 @@ describe('response fields', () => {
 
     expect(resp.data?.walletAddress).toBe('0xw');
     expect(resp.data?.chain).toBeNull();
-    expectTypeOf<GetOrganizationBalanceResponse['walletAddress']>().toEqualTypeOf<string>();
+    expectTypeOf<GetOrganizationBalanceResponse['walletAddress']>().toEqualTypeOf<string | null>();
     const nullable: null extends GetOrganizationBalanceResponse['chain'] ? true : false = true;
     expect(nullable).toBe(true);
   });
