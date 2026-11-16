@@ -12,8 +12,7 @@ export interface InternalRequest {
   /**
    * Request body (for non-GET methods) or query parameters (for GET,
    * via buildQuery). Leave undefined when there's nothing to send.
-   * Only plain, JSON-serializable top-level objects are supported —
-   * this is signed and sent as-is, no nested canonicalization.
+   * Must be a plain, JSON-serializable object.
    */
   params?: Record<string, unknown>;
   /**

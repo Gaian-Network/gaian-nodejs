@@ -1,14 +1,19 @@
 import type { GaianClient } from './client';
 import type { PaymentResponse } from './response';
 import type { QuoteResponse } from './payment_quote';
+import type { QrNetwork } from './payment_parse_qr';
 
-/** QuoteRequest without chainId — the payment settles from the tenant's prefunded balance, so there's no on-chain step. Requires the tenant to be on the prefund billing model. */
+/** QuoteRequest without chainId and fromAddress — the payment settles from the tenant's prefunded balance, so there's no on-chain step. Requires the tenant to be on the prefund billing model. Exactly one of userId, walletAddress, or email must be set. */
 export interface QuotePrefundRequest {
   qrString: string;
   amount: number;
   country?: string;
+  /** Peru only. */
+  network?: QrNetwork;
   settlementCurrency: string;
-  userId: string;
+  userId?: string;
+  walletAddress?: string;
+  email?: string;
 }
 
 /** The same shape as QuoteResponse (chainId will be unset since no chain is involved). */

@@ -7,15 +7,21 @@ export interface PlaceOrderRequest {
   quoteId: string;
 }
 
-/** Carries the on-chain transaction the caller must sign and broadcast to fund the order. */
+/** Carries the on-chain transaction the caller must sign and broadcast to fund the order. settlementAmountBaseUnits is settlementAmount in the token's smallest unit. */
 export interface PlaceOrderResponse {
   orderId: string;
   status: number;
   statusLabel: string;
   chainId: ChainID;
   depositAddress: string;
+  tokenAddress: string;
+  settlementAmount: string;
+  settlementAmountBaseUnits: string;
+  settlementCurrency: string;
   encodedTransaction: string;
   expiresAt: string;
+  /** Memo to attach to the transfer, on chains that need one (e.g. Stellar). */
+  memo?: string;
 }
 
 /**

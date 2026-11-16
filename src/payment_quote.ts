@@ -1,6 +1,6 @@
 import type { GaianClient } from './client';
 import type { PaymentResponse } from './response';
-import type { QRInfo } from './payment_parse_qr';
+import type { QRInfo, QrNetwork } from './payment_parse_qr';
 
 /** Identifies the settlement chain for on-chain quotes/orders. */
 export type ChainID = number;
@@ -12,6 +12,9 @@ export const ChainPolygon: ChainID = 137;
 export const ChainBase: ChainID = 8453;
 export const ChainArbitrum: ChainID = 42161;
 export const ChainSolana: ChainID = 101;
+export const ChainStellar: ChainID = 148;
+export const ChainAvalanche: ChainID = 43114;
+export const ChainArc: ChainID = 5042002;
 
 /** Identifies the payment route chosen for a quote. */
 export interface Route {
@@ -23,28 +26,42 @@ export interface Route {
  * quotePrefund instead if the tenant settles from a prefunded balance
  * (no on-chain step), or quoteDirect/quoteDirectPrefund for a
  * bank-account-only flow with no QR code at all.
+ *
+ * Exactly one of userId, walletAddress, or email must be set to
+ * identify the payer; the API answers 400 otherwise.
  */
 export interface QuoteRequest {
   qrString: string;
   amount: number;
   country?: string;
+  /** Peru only. */
+  network?: QrNetwork;
   chainId: ChainID;
   settlementCurrency: string;
-  userId: string;
+  userId?: string;
+  walletAddress?: string;
+  email?: string;
+  /** On-chain address the deposit must come from, when it is not a wallet linked to the payer. */
+  fromAddress?: string;
 }
 
-/** The result of a quote request. chainId is unset on prefund quotes (no on-chain step involved). */
+/**
+ * The result of a quote request. chainId is unset on prefund quotes (no on-chain step involved).
+ * settlementAmount = settlementBaseUsd + protocolFeeUsd + minimumFeeUsd + tenantFeeUsd.
+ */
 export interface QuoteResponse {
   quoteId: string;
   route: Route;
   fiatAmount: number;
   fiatCurrency: string;
   settlementAmount: string;
+  settlementBaseUsd: string;
   settlementCurrency: string;
   chainId?: ChainID;
   exchangeRate: string;
   protocolFeeUsd: string;
   minimumFeeUsd: string;
+  tenantFeeUsd: string;
   qrInfo: QRInfo;
   expiresAt: string;
 }

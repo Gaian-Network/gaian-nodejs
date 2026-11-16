@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { buildHeaders, canonicalBody, sign } from '../signer';
+import { buildHeaders, canonicalBody, canonicalPath, sign } from '../signer';
 
 function expectedSign(secretKey: string, message: string): string {
   return createHmac('sha256', secretKey)
@@ -57,6 +57,31 @@ describe('canonicalBody', () => {
 
   it('omits keys with undefined values (mirrors omitempty)', () => {
     expect(canonicalBody({ a: 1, b: undefined })).toBe('{"a":1}');
+  });
+});
+
+describe('canonicalBody matches Go json.Marshal of a map', () => {
+  it('sorts keys at every depth, inside arrays too', () => {
+    expect(canonicalBody({ b: { z: 1, a: [{ y: 1, x: 2 }] }, a: 1 })).toBe('{"a":1,"b":{"a":[{"x":2,"y":1}],"z":1}}');
+  });
+
+  it('orders integer-like keys as strings, not numerically', () => {
+    expect(canonicalBody({ b: 1, '10': 2, '2': 3 })).toBe('{"10":2,"2":3,"b":1}');
+  });
+
+  it('escapes < > & and the line separators', () => {
+    const lineSeparators = String.fromCharCode(0x2028) + String.fromCharCode(0x2029);
+    expect(canonicalBody({ a: '<&>' + lineSeparators })).toBe('{"a":"\\u003c\\u0026\\u003e\\u2028\\u2029"}');
+  });
+
+  it('returns "" when every value is undefined', () => {
+    expect(canonicalBody({ a: undefined })).toBe('');
+  });
+});
+
+describe('canonicalPath', () => {
+  it('decodes percent-escapes and drops colons', () => {
+    expect(canonicalPath('/api/v2/users/wallet/eip155%3A1%3Aa%20b%2Fc')).toBe('/api/v2/users/wallet/eip1551a b/c');
   });
 });
 

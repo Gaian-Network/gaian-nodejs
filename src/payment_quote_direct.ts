@@ -28,6 +28,8 @@ export interface QuoteDirectRequest {
   walletAddress?: string;
   userId?: string;
   email?: string;
+  /** On-chain address the deposit must come from, when it is not a wallet linked to the payer. */
+  fromAddress?: string;
   /** Accepted but ignored by the API — the bank-verified account name (see verifyAccount) always takes precedence. */
   beneficiaryName?: string;
 }
@@ -39,11 +41,13 @@ export interface QuoteDirectResponse {
   fiatAmount: number;
   fiatCurrency: string;
   settlementAmount: string;
+  settlementBaseUsd: string;
   settlementCurrency: string;
   chainId?: ChainID;
   exchangeRate: string;
   protocolFeeUsd: string;
   minimumFeeUsd: string;
+  tenantFeeUsd: string;
   qrInfo: DirectQRInfo;
   expiresAt: string;
 }

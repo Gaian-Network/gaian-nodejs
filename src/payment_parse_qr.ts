@@ -1,10 +1,25 @@
 import type { GaianClient } from './client';
 import type { PaymentResponse } from './response';
 
-/** Carries a raw QR payment string to decode. country is an optional ISO-3166-1 alpha-2 hint; omit it to auto-detect from the QR's bank BIN. */
+/** Phone-payment rail for Peru. Only used when the country is PE. */
+export type QrNetwork = 'YAPE' | 'PLIN';
+
+export const QrNetworkYape: QrNetwork = 'YAPE';
+export const QrNetworkPlin: QrNetwork = 'PLIN';
+
+/**
+ * Carries a raw QR payment string to decode. country is an optional
+ * ISO-3166-1 alpha-2 hint; omit it to auto-detect from the QR's bank BIN.
+ * Some markets (BR, AR, PE, BO) answer 400 `IDENTITY_REQUIRED` unless
+ * one of userId, email or walletAddress identifies the payer.
+ */
 export interface ParseQrRequest {
   qrString: string;
   country?: string;
+  network?: QrNetwork;
+  userId?: string;
+  email?: string;
+  walletAddress?: string;
 }
 
 /** The parsed content of a QR payment code, shared by parseQr and the QR-based quote/quotePrefund responses. */
@@ -22,8 +37,10 @@ export interface QRInfo {
   detailedQrInfo?: Record<string, unknown>;
 }
 
-/** The decoded QR content. */
-export type ParseQrResponse = QRInfo;
+/** The decoded QR content. bankName is the human-readable bank or wallet name when the QR carries one. */
+export interface ParseQrResponse extends QRInfo {
+  bankName?: string | null;
+}
 
 /**
  * Decodes a QR payment code (EMVCO-standard QR from Vietnam, Thailand,
@@ -41,6 +58,6 @@ export async function parseQr(client: GaianClient, req: ParseQrRequest): Promise
   return client.execute<PaymentResponse<ParseQrResponse>>({
     method: 'POST',
     endpoint: '/api/v2/parseQr',
-    params: { qrString: req.qrString, country: req.country },
+    params: { ...req },
   });
 }

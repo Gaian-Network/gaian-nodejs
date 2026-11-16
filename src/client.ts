@@ -1,18 +1,29 @@
 import { GaianError } from './errors';
 import { buildQuery, type InternalRequest } from './request';
-import { buildHeaders, canonicalBody } from './signer';
+import { buildHeaders, canonicalBody, canonicalPath } from './signer';
 
 import { createUser, type CreateUserRequest, type CreateUserResponse } from './user_create';
 import { getUserById, type GetUserByIdRequest, type GetUserByIdResponse } from './user_get_by_id';
 import { getUserByWallet, type GetUserByWalletRequest, type GetUserByWalletResponse } from './user_get_by_wallet';
 import { listUserOrders, type ListUserOrdersRequest, type ListUserOrdersResponse } from './user_list_orders';
 import { getMarkets, type GetMarketsRequest, type GetMarketsResponse } from './user_markets';
+import {
+  getMarketRequirements,
+  type GetMarketRequirementsRequest,
+  type GetMarketRequirementsResponse,
+} from './user_market_requirements';
+import {
+  getPaymentMethods,
+  type GetPaymentMethodsRequest,
+  type GetPaymentMethodsResponse,
+} from './user_payment_methods';
 import { getUserOrder, type GetUserOrderRequest, type GetUserOrderResponse } from './user_order';
 import { createWallet, type CreateWalletRequest, type CreateWalletResponse } from './wallet_create';
 import { listWallets, type ListWalletsRequest, type ListWalletsResponse } from './wallet_list';
 import { submitKyc, type SubmitKycRequest, type SubmitKycResponse } from './kyc_submit';
 import { updateKyc, type UpdateKycRequest, type UpdateKycResponse } from './kyc_update';
 import { generateKycLink, type GenerateKycLinkRequest, type GenerateKycLinkResponse } from './kyc_generate_link';
+import { importSharedKyc, type ImportSharedKycRequest, type ImportSharedKycResponse } from './kyc_import_shared';
 import {
   getOrganizationBalance,
   type GetOrganizationBalanceRequest,
@@ -37,6 +48,8 @@ import { verifyOrder, type VerifyOrderRequest, type VerifyOrderResponse } from '
 import { getOrderStatus, type GetOrderStatusRequest, type GetOrderStatusResponse } from './payment_get_order_status';
 import { listBanks, type ListBanksRequest, type ListBanksResponse } from './bank_list';
 import { verifyAccount, type VerifyAccountRequest, type VerifyAccountResponse } from './bank_verify_account';
+import { getUserLimits, type GetUserLimitsRequest, type GetUserLimitsResponse } from './limits_user';
+import { getExchangeRates, type GetExchangeRatesRequest, type GetExchangeRatesResponse } from './exchange_rate';
 
 /**
  * Target environment shortcut for baseUrl. This is a TS-only convenience
@@ -91,7 +104,7 @@ export interface GaianClientOptions {
   fetch?: FetchLike;
   /** Optional logger for debug output. Defaults to console. */
   logger?: Logger;
-  /** Log request/response via the logger. Defaults to false. */
+  /** Log each request's method and URL and each response's status via the logger. Headers and bodies are never logged. Defaults to false. */
   debug?: boolean;
 }
 
@@ -180,28 +193,12 @@ export class GaianClient {
       if (query) url += '?' + query;
     }
 
-    // A GET request never carries a wire body — even when req.params
-    // feeds the query string (listUserOrders, listBanks), the signed
-    // body is "". This deliberately diverges from gaian-go, whose
-    // sign() re-feeds the same params struct into the signed body for
-    // GET too (client.go passes req.Params to signer.BuildHeaders
-    // unconditionally, regardless of method) — that looks like an
-    // artifact of the Go implementation reusing one field for both
-    // purposes rather than an intentional part of the wire contract.
-    // Signing "" here matches (a) actual HTTP semantics — nothing is
-    // sent in the body of a GET — and (b) the gateway's documented
-    // canonicalization rule ("" for GET/empty, see signer.ts). The
-    // query string is still its own signed component, so this doesn't
-    // drop any tamper protection. TODO: confirm against a live sandbox
-    // call to listUserOrders/listBanks once credentials are available —
-    // this is inferred from the documented contract, not yet
-    // live-verified either way.
     const bodyString = req.method === 'GET' ? '' : canonicalBody(req.params);
 
     if (!req.public) {
       const signedHeaders = buildHeaders(this.apiKey, this.secretKey, {
         method: req.method,
-        path: req.endpoint,
+        path: canonicalPath(req.endpoint),
         query,
         bodyString,
       });
@@ -227,7 +224,7 @@ export class GaianClient {
     }
 
     const responseText = await response.text();
-    this.logDebug('http response', response.status, responseText);
+    this.logDebug('http response', response.status);
 
     let responseBody: unknown = null;
     if (responseText) {
@@ -239,7 +236,11 @@ export class GaianClient {
     }
 
     if (!response.ok) {
-      throw GaianError.fromStatus(response.status, responseBody);
+      throw GaianError.fromStatus(
+        response.status,
+        responseBody ?? (responseText || undefined),
+        response.headers?.get('x-request-id') ?? undefined,
+      );
     }
 
     return responseBody as T;
@@ -257,6 +258,10 @@ export class GaianClient {
   listUserOrders = (req: ListUserOrdersRequest) => listUserOrders(this, req);
   /** Returns the payment/KYC gating status per market for a user. Full docs: {@link getMarkets} in user_markets.ts. */
   getMarkets = (req: GetMarketsRequest) => getMarkets(this, req);
+  /** Returns, per market, the KYC fields required and the ones the user has not provided yet. Full docs: {@link getMarketRequirements} in user_market_requirements.ts. */
+  getMarketRequirements = (req: GetMarketRequirementsRequest) => getMarketRequirements(this, req);
+  /** Returns the payment methods (QR, card) available to a user and the gating status of each. Full docs: {@link getPaymentMethods} in user_payment_methods.ts. */
+  getPaymentMethods = (req: GetPaymentMethodsRequest) => getPaymentMethods(this, req);
   /** Returns a single order for a user by orderId. Use listUserOrders to browse order history instead. Full docs: {@link getUserOrder} in user_order.ts. */
   getUserOrder = (req: GetUserOrderRequest) => getUserOrder(this, req);
 
@@ -275,6 +280,8 @@ export class GaianClient {
   updateKyc = (req: UpdateKycRequest) => updateKyc(this, req);
   /** Creates a hosted Didit KYC session URL for a user. The URL is time-limited — do not cache it. Full docs: {@link generateKycLink} in kyc_generate_link.ts. */
   generateKycLink = (req: GenerateKycLinkRequest) => generateKycLink(this, req);
+  /** Imports a KYC result the user already completed elsewhere, using a share token. Full docs: {@link importSharedKyc} in kyc_import_shared.ts. */
+  importSharedKyc = (req: ImportSharedKycRequest) => importSharedKyc(this, req);
 
   // ── Organization ───────────────────────────────────────────────────
 
@@ -308,6 +315,13 @@ export class GaianClient {
   listBanks = (req: ListBanksRequest) => listBanks(this, req);
   /** Checks a beneficiary bank account before creating a direct quote. A failed verification is not an error — check `data.valid`. Full docs: {@link verifyAccount} in bank_verify_account.ts. */
   verifyAccount = (req: VerifyAccountRequest) => verifyAccount(this, req);
+
+  // ── Limits and rates ───────────────────────────────────────────────
+
+  /** Returns a user's remaining spend and transaction-count allowance, per country. Full docs: {@link getUserLimits} in limits_user.ts. */
+  getUserLimits = (req: GetUserLimitsRequest) => getUserLimits(this, req);
+  /** Returns indicative exchange rates. Not binding — only a quote locks a rate. Full docs: {@link getExchangeRates} in exchange_rate.ts. */
+  getExchangeRates = (req?: GetExchangeRatesRequest) => getExchangeRates(this, req);
 }
 
 export type {
@@ -321,6 +335,10 @@ export type {
   ListUserOrdersResponse,
   GetMarketsRequest,
   GetMarketsResponse,
+  GetMarketRequirementsRequest,
+  GetMarketRequirementsResponse,
+  GetPaymentMethodsRequest,
+  GetPaymentMethodsResponse,
   GetUserOrderRequest,
   GetUserOrderResponse,
   CreateWalletRequest,
@@ -333,6 +351,8 @@ export type {
   UpdateKycResponse,
   GenerateKycLinkRequest,
   GenerateKycLinkResponse,
+  ImportSharedKycRequest,
+  ImportSharedKycResponse,
   GetOrganizationBalanceRequest,
   GetOrganizationBalanceResponse,
   QuoteRequest,
@@ -357,4 +377,8 @@ export type {
   ListBanksResponse,
   VerifyAccountRequest,
   VerifyAccountResponse,
+  GetUserLimitsRequest,
+  GetUserLimitsResponse,
+  GetExchangeRatesRequest,
+  GetExchangeRatesResponse,
 };

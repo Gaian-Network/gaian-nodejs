@@ -2,31 +2,32 @@ import type { GaianClient } from './client';
 import type { UserResponse } from './response';
 
 /**
- * A Gaian v2 platform user. Dates are left as strings (rather than
- * Date) since the API's exact timestamp format isn't guaranteed — parse
- * them yourself if you need Date objects.
+ * A Gaian v2 platform user. Every field except id is absent or null
+ * until the user has provided it (a new user has only an id). Dates
+ * are left as strings (rather than Date) since the API's exact
+ * timestamp format isn't guaranteed.
  */
 export interface User {
   id: string;
-  firstName: string;
-  lastName: string;
-  email: string;
-  gender: string;
-  dateOfBirth: string;
-  nationality: string;
-  nationalId: string;
-  type: string;
-  issueDate: string;
-  expiryDate: string;
-  addressLine1: string;
-  addressLine2: string;
-  city: string;
-  state: string;
-  zipCode: string;
-  phoneCountryCode: string;
-  phoneNumber: string;
-  kycStatus: string;
-  rejectReason: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+  gender?: string | null;
+  dateOfBirth?: string | null;
+  nationality?: string | null;
+  nationalId?: string | null;
+  type?: string | null;
+  issueDate?: string | null;
+  expiryDate?: string | null;
+  addressLine1?: string | null;
+  addressLine2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zipCode?: string | null;
+  phoneCountryCode?: string | null;
+  phoneNumber?: string | null;
+  kycStatus?: string | null;
+  rejectReason?: string | null;
 }
 
 /** Identifies a user by their server-generated ID. */

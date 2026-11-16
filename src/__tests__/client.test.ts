@@ -78,18 +78,13 @@ describe('GET requests', () => {
   });
 
   it('signs a GET-with-query request (listUserOrders) with an empty body, not the query params re-encoded as JSON', async () => {
-    // Locks down a deliberate deviation from gaian-go: Go's sign() re-feeds
-    // the same params struct into the signed body even for GET requests
-    // with query params. We sign "" instead, since a GET never carries a
-    // wire body and the query string is already its own signed component.
-    // See the comment in client.ts#execute for the full reasoning.
     const client = makeClient();
     mockOk({ requestId: 'r1', data: [], pagination: { page: 1, pageSize: 20, totalCount: 0, totalPages: 0 } });
 
     await client.listUserOrders({ userId: 'usr_1', status: 'completed', page: 2 });
 
     const headers = getHeaders();
-    const timestamp = headers['X-GAIAN-TIMESTAMP'];
+    const timestamp = headers['X-GAIAN-TIMESTAMP'] ?? '';
     const expectedSignature = sign({
       apiKey: 'test-api-key',
       secretKey: 'test-secret-key',

@@ -7,13 +7,16 @@ import type { DocumentType, Gender, NationalityCode, OccupationCode } from './ky
  * generateKycLink for that alternative). gender, type, occupation, and
  * nationality are constrained to the enum types defined in
  * kyc_enums.ts, matching the values the API accepts.
+ *
+ * Which optional fields a market needs differs per country — see
+ * getMarketRequirements. An optional field set to "" is not sent.
  */
 export interface SubmitKycRequest {
   userId: string;
   firstName: string;
   lastName: string;
   email: string;
-  gender: Gender;
+  gender?: Gender;
   dateOfBirth: string;
   nationality: NationalityCode;
   nationalId: string;
@@ -27,11 +30,15 @@ export interface SubmitKycRequest {
   zipCode?: string;
   countryOfResidence: string;
   occupation: OccupationCode;
-  phoneCountryCode: string;
-  phoneNumber: string;
+  /** 1-3 digits, optionally prefixed with `+`, e.g. "+84". */
+  phoneCountryCode?: string;
+  /** 6-12 digits only. */
+  phoneNumber?: string;
   frontIdImage?: string;
   backIdImage?: string;
   holdIdImage?: string;
+  /** KYC report document as a data URI, e.g. `data:application/pdf;base64,...`. Required by some markets. */
+  kycReport?: string;
 }
 
 /**
@@ -73,11 +80,30 @@ export interface SubmitKycResponse {
  * });
  * ```
  */
+const OPTIONAL_STRING_FIELDS = [
+  'gender',
+  'issueDate',
+  'addressLine2',
+  'state',
+  'zipCode',
+  'phoneCountryCode',
+  'phoneNumber',
+  'frontIdImage',
+  'backIdImage',
+  'holdIdImage',
+  'kycReport',
+] as const;
+
 export async function submitKyc(
   client: GaianClient,
   req: SubmitKycRequest,
 ): Promise<UserResponse<SubmitKycResponse>> {
-  const { userId, ...body } = req;
+  const { userId, ...fields } = req;
+  const body: Record<string, unknown> = { ...fields };
+  // The API rejects "" for optional fields such as phoneNumber instead of treating it as absent.
+  for (const key of OPTIONAL_STRING_FIELDS) {
+    if (body[key] === '') delete body[key];
+  }
   return client.execute<UserResponse<SubmitKycResponse>>({
     method: 'POST',
     endpoint: `/api/v2/users/${encodeURIComponent(userId)}/kyc`,

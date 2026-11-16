@@ -3,7 +3,7 @@ import type { GaianClient } from './client';
 /**
  * Paginates and optionally filters a user's order history. status,
  * page, and pageSize are all optional — omit them to get the API's
- * defaults (all statuses, page 1, 20 per page).
+ * defaults (all statuses, page 1, 50 per page; pageSize is capped at 100).
  */
 export interface ListUserOrdersRequest {
   userId: string;
@@ -26,7 +26,7 @@ export interface PaymentInfo {
   currency: string;
   status: string;
   provider: string;
-  providerRef: string;
+  providerRef?: string | null;
   paidAt?: string | null;
 }
 
@@ -58,12 +58,12 @@ export interface UserOrder {
   fiatCurrency: string;
   cryptoAmount: string;
   cryptoCurrency: string;
-  exchangeRate: string;
-  protocolFee: string;
-  expiresAt: string;
+  exchangeRate?: string | null;
+  protocolFee?: string | null;
+  expiresAt?: string | null;
   createdAt: string;
-  payment: PaymentInfo;
-  cryptoTransfer: CryptoTransferInfo;
+  payment?: PaymentInfo | null;
+  cryptoTransfer?: CryptoTransferInfo | null;
 }
 
 /**

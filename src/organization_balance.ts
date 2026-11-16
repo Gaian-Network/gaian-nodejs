@@ -4,12 +4,14 @@ import type { UserResponse } from './response';
 /** No parameters — balance is looked up for whichever tenant the API key belongs to. */
 export type GetOrganizationBalanceRequest = Record<string, never>;
 
-/** The tenant's prefund balance. All amounts are decimal strings (not number) to avoid precision loss. */
+/** The tenant's prefund balance. All amounts are decimal strings (not number) to avoid precision loss. walletAddress and chain say where to top the balance up. */
 export interface GetOrganizationBalanceResponse {
   currency: string;
   availableBalance: string;
   totalSpent: string;
   pendingSettlement: string;
+  walletAddress: string;
+  chain: string | null;
 }
 
 /**

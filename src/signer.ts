@@ -6,23 +6,14 @@ import { createHmac, randomUUID } from 'node:crypto';
  * signingString = apiKey + method + path + query + canonicalBody + timestamp
  * signature      = base64url( HMAC_SHA256(secretKey, signingString) )
  *
- * Two details that MUST match the server (api-key-service) exactly,
- * otherwise verification fails even though the HMAC math is "correct":
+ * Details that MUST match the gateway exactly, otherwise verification
+ * fails even though the HMAC math is "correct":
  *
  * 1. KEY = the secret used as a raw UTF-8 string — do NOT base64-decode
  *    it, even though it looks like base64.
- * 2. ENCODING = base64url (alphabet `-_`) WITH padding `=` kept. The
- *    server uses Go's base64.URLEncoding and compares the strings
- *    directly. Node's `.digest('base64url')` strips padding, so we go
- *    via `.digest('base64')` and transliterate `+/` -> `-_` while
- *    keeping `=`.
- *
- * This mirrors gaian-go's `signer` subpackage exactly (same message
- * format, same header names). See CanonicalBody below for one
- * deliberate difference: this SDK sends the exact canonical bytes it
- * signs as the wire body, rather than a separately-marshaled body —
- * removing any dependency on the gateway re-canonicalizing the
- * received body identically.
+ * 2. ENCODING = base64url (alphabet `-_`) WITH padding `=` kept.
+ * 3. PATH = the percent-decoded path with every `:` removed (see canonicalPath).
+ * 4. BODY = the JSON the gateway re-marshals (see canonicalBody); "" for GET.
  */
 export interface SignParams {
   apiKey: string;
@@ -45,20 +36,46 @@ export function sign({ apiKey, secretKey, method, path, query, bodyString, times
 }
 
 /**
- * Canonicalizes a request body for signing: top-level keys sorted
- * alphabetically, compact JSON, empty string for no body / GET with no
- * params. Only top-level keys are sorted (nested object/array values
- * are serialized as-is) — matching gaian-go's signer.buildSortedBody.
+ * Returns the path string the gateway signs for a percent-encoded
+ * request path: decoded, with every `:` removed.
+ */
+export function canonicalPath(endpoint: string): string {
+  return decodeURIComponent(endpoint).replace(/:/g, '');
+}
+
+function compareUtf8(a: string, b: string): number {
+  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+function marshalSorted(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(marshalSorted).join(',') + ']';
+  if (value !== null && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const members = Object.keys(obj)
+      .sort(compareUtf8)
+      .map((key) => JSON.stringify(key) + ':' + marshalSorted(obj[key]));
+    return '{' + members.join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function escapeLikeGo(json: string): string {
+  return json.replace(/[<>&\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
+/**
+ * Canonicalizes a request body the way the gateway does before it
+ * verifies the signature: keys sorted at every depth, compact JSON,
+ * `< > &` and U+2028/U+2029 escaped as `\uXXXX`. Returns "" for no
+ * body and for a body with no keys. The result is both signed and sent.
  */
 export function canonicalBody(body?: Record<string, unknown>): string {
   if (body === undefined || body === null) return '';
 
-  const keys = Object.keys(body).sort();
-  if (keys.length === 0) return '';
-
-  const sorted: Record<string, unknown> = {};
-  for (const key of keys) sorted[key] = body[key];
-  return JSON.stringify(sorted);
+  const plain: unknown = JSON.parse(JSON.stringify(body));
+  const json = marshalSorted(plain);
+  if (json === '{}') return '';
+  return escapeLikeGo(json);
 }
 
 export interface SignedHeaders {

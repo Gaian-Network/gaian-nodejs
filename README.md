@@ -17,12 +17,14 @@ TypeScript SDK for the [Gaian Network](https://gaian.network) **v2 API** — a s
     - [Create a user](#create-a-user)
     - [Get a user by ID or wallet](#get-a-user-by-id-or-wallet)
     - [Check market access](#check-market-access)
+    - [KYC requirements and payment methods](#kyc-requirements-and-payment-methods)
     - [List / get orders](#list--get-orders)
   - [Wallets](#wallets)
   - [KYC](#kyc)
     - [Hosted KYC link](#hosted-kyc-link)
     - [Submit KYC information directly](#submit-kyc-information-directly)
     - [Update KYC information](#update-kyc-information)
+    - [Import a shared KYC](#import-a-shared-kyc)
   - [Organization](#organization)
   - [Payments](#payments)
     - [Parse a QR code](#parse-a-qr-code)
@@ -31,6 +33,8 @@ TypeScript SDK for the [Gaian Network](https://gaian.network) **v2 API** — a s
     - [Verify the on-chain transaction](#verify-the-on-chain-transaction)
     - [Poll order status](#poll-order-status)
   - [Banks (direct bank transfer)](#banks-direct-bank-transfer)
+  - [Limits and exchange rates](#limits-and-exchange-rates)
+- [Webhooks](#webhooks)
 - [Response envelopes](#response-envelopes)
 - [Error handling](#error-handling)
 - [Configuration](#configuration)
@@ -91,7 +95,7 @@ message   = apiKey + method + path + query + canonicalBody + timestamp
 signature = base64url( HMAC_SHA256(secretKey, message) )
 ```
 
-where `canonicalBody` is the JSON body with top-level keys sorted alphabetically and compact-serialized (empty string for GET/no body). This is implemented in `signer.ts` — you never need to call it directly, `GaianClient` handles signing for you.
+where `path` is the decoded request path with every `:` removed, `query` is the query string exactly as sent, and `canonicalBody` is the JSON body with keys sorted at every depth, compact-serialized, with `<`, `>` and `&` escaped as `\u003c`, `\u003e`, `\u0026` (empty string for GET, no body, or `{}`). The signature keeps its `=` padding. This is implemented in `signer.ts` — you never need to call it directly, `GaianClient` handles signing for you.
 
 > **Never** hardcode the API key/secret or expose them in client-side code. Signatures must be generated on your backend.
 
@@ -160,13 +164,25 @@ if (resp.data!.markets['VN']?.status !== 'APPROVED') {
 | `MarketNotStarted` | Nothing submitted yet for this market |
 | `MarketRejected` | Rejected — check `rejectReason` (populated for PH/BR only) |
 
+#### KYC requirements and payment methods
+
+```typescript
+const reqs = await client.getMarketRequirements({ userId });
+console.log(reqs.data!.markets['VN']?.missingFields); // KYC fields still to collect for Vietnam
+
+const methods = await client.getPaymentMethods({ userId });
+for (const m of methods.data ?? []) {
+  console.log(m.method, m.status); // 'QR_PAYMENT' | 'CARD_PAYMENT', same statuses as getMarkets
+}
+```
+
 #### List / get orders
 
 ```typescript
 const resp = await client.listUserOrders({
   userId,
   page: 1,
-  pageSize: 20,
+  pageSize: 20, // default 50, max 100
   status: 'completed', // optional filter
 });
 for (const o of resp.data) {
@@ -219,7 +235,7 @@ const resp = await client.submitKyc({
   firstName: 'Nguyen',
   lastName: 'Van A',
   email: 'user@example.com',
-  gender: 'male',
+  gender: 'male', // optional
   dateOfBirth: '1990-01-15',
   nationality: 'VN',
   nationalId: '012345678901',
@@ -229,8 +245,8 @@ const resp = await client.submitKyc({
   city: 'Ho Chi Minh City',
   countryOfResidence: 'VN',
   occupation: 'OCC9',
-  phoneCountryCode: '+84',
-  phoneNumber: '912345678',
+  phoneCountryCode: '+84', // optional
+  phoneNumber: '912345678', // optional
   frontIdImage: '<base64>',
   backIdImage: '<base64>',
   holdIdImage: '<base64>',
@@ -238,7 +254,9 @@ const resp = await client.submitKyc({
 console.log(resp.data!.kycStatus);
 ```
 
-`frontIdImage`/`backIdImage`/`holdIdImage` are optional — omit them entirely if the flow doesn't require ID images at submission time.
+`type` is one of `ID_CARD`, `PASSPORT`, `DRIVERS_LICENSE`, `RESIDENCE_PERMIT`.
+
+`gender`, `phoneCountryCode`, `phoneNumber`, `frontIdImage`/`backIdImage`/`holdIdImage` and `kycReport` are optional in the type, but a market may still require some of them — check `getMarketRequirements`. An optional field set to `''` is left out of the request.
 
 #### Update KYC information
 
@@ -248,6 +266,15 @@ All fields are optional — only the fields you set are sent/updated.
 const resp = await client.updateKyc({ userId, email: 'updated@example.com' });
 ```
 
+#### Import a shared KYC
+
+Reuses a verification the user already completed elsewhere, identified by a share token.
+
+```typescript
+const resp = await client.importSharedKyc({ userId, shareToken });
+console.log(resp.data!.sessionId, resp.data!.status);
+```
+
 ---
 
 ### Organization
@@ -255,6 +282,7 @@ const resp = await client.updateKyc({ userId, email: 'updated@example.com' });
 ```typescript
 const resp = await client.getOrganizationBalance();
 console.log(`${resp.data!.availableBalance} ${resp.data!.currency} available`);
+console.log(resp.data!.walletAddress, resp.data!.chain); // where to top up; chain may be null
 ```
 
 Restricted to tenants on the prefund billing model.
@@ -270,8 +298,10 @@ const resp = await client.parseQr({ qrString });
 // country is an optional ISO-3166-1 alpha-2 hint:
 const resp2 = await client.parseQr({ qrString, country: 'VN' });
 
-console.log(resp.data!.bankBin, resp.data!.accountNumber);
+console.log(resp.data!.bankBin, resp.data!.accountNumber, resp.data!.bankName);
 ```
+
+Brazil, Argentina, Peru and Bolivia need the payer's identity to decode a QR: pass one of `userId`, `email` or `walletAddress`, or the API answers 400 with `apiCode` `IDENTITY_REQUIRED`. Peru also takes `network: 'YAPE' | 'PLIN'`.
 
 #### Create a quote
 
@@ -286,6 +316,10 @@ const resp = await client.quote({
 const quoteId = resp.data!.quoteId;
 ```
 
+Identify the payer with exactly one of `userId`, `walletAddress` or `email`. The SDK does not check this; the API answers 400 when none or more than one is set. `fromAddress` (optional) pins the on-chain address the deposit must come from. `network` (`'YAPE' | 'PLIN'`) is for Peru only.
+
+The response splits the amount: `settlementAmount` = `settlementBaseUsd` + `protocolFeeUsd` + `minimumFeeUsd` + `tenantFeeUsd`.
+
 | `ChainID` | Chain |
 |---|---|
 | `ChainEthereum` | Ethereum (1) |
@@ -295,6 +329,9 @@ const quoteId = resp.data!.quoteId;
 | `ChainBase` | Base (8453) |
 | `ChainArbitrum` | Arbitrum (42161) |
 | `ChainSolana` | Solana (101) |
+| `ChainStellar` | Stellar (148) |
+| `ChainAvalanche` | Avalanche (43114) |
+| `ChainArc` | Arc (5042002) |
 
 Prefunded quote (no on-chain step, no `chainId`):
 
@@ -412,12 +449,55 @@ const verify = await client.verifyAccount({
 
 ---
 
+### Limits and exchange rates
+
+```typescript
+const limits = await client.getUserLimits({ userId, country: 'VN' }); // country is optional
+const vn = limits.data!.countries[0];
+console.log(vn?.canTransact, vn?.maxNextTransactionUsd, limits.data!.velocity.remaining);
+
+const rates = await client.getExchangeRates({ country: 'VN', settlementCurrency: 'USDC' }); // both optional
+console.log(rates.data!.rates[0]?.exchangeRate); // decimal string
+```
+
+The `*Usd` fields of `getUserLimits` are JSON numbers, as the API sends them. Exchange rates are indicative only: the rate of an order is the one locked by `quote`.
+
+---
+
+## Webhooks
+
+Verify every webhook delivery before you trust it. `verifyWebhook` checks the `X-Gaian-Signature` header (`sha256=<hex>`, HMAC-SHA256 over `"{timestamp}.{raw body}"` with the endpoint's secret) in constant time, and rejects a timestamp more than 300 seconds from the local clock (change with `toleranceSeconds`). It throws a `GaianError` with code `INVALID_WEBHOOK_SIGNATURE` on failure.
+
+Pass the body exactly as received (`string` or `Buffer`). A body that was parsed and serialized again will not verify.
+
+```typescript
+import express from 'express';
+import { verifyWebhook } from '@gaian-network/sdk';
+
+app.post('/gaian/webhook', express.raw({ type: 'application/json' }), (req, res) => {
+  try {
+    verifyWebhook({
+      secret: process.env.GAIAN_WEBHOOK_SECRET!,
+      signature: req.header('X-Gaian-Signature') ?? '',
+      timestamp: req.header('X-Gaian-Timestamp') ?? '',
+      body: req.body, // Buffer
+    });
+  } catch {
+    return res.sendStatus(401);
+  }
+  const event = JSON.parse(req.body.toString('utf8'));
+  res.sendStatus(200);
+});
+```
+
+---
+
 ## Response envelopes
 
 Every method returns one of two generic wrappers (`response.ts`):
 
 - **`UserResponse<T>`** — `{data, requestId}` — used by User/KYC/Wallet/Organization endpoints.
-- **`PaymentResponse<T>`** — `{success, requestId, data}` — used by Payment endpoints (`parseQr`, `quote*`, `placeOrder*`, `verifyOrder`, `getOrderStatus`, `listBanks`, `verifyAccount`).
+- **`PaymentResponse<T>`** — `{success, requestId, data}` — used by Payment endpoints (`parseQr`, `quote*`, `placeOrder*`, `verifyOrder`, `getOrderStatus`, `listBanks`, `verifyAccount`, `getUserLimits`, `getExchangeRates`).
 
 `listUserOrders` is the one exception — its response has `data`/`pagination`/`requestId` as siblings at the top level, so it returns `ListUserOrdersResponse` directly instead of a wrapped envelope.
 
@@ -437,9 +517,11 @@ try {
 } catch (err) {
   if (err instanceof GaianError) {
     console.log(err.code);       // 'NOT_FOUND' | 'UNAUTHORIZED' | 'BAD_REQUEST' | ...
+    console.log(err.apiCode);    // service error code, e.g. 'IDENTITY_REQUIRED' (Payment endpoints only)
     console.log(err.statusCode); // 404
     console.log(err.message);    // API error message
-    console.log(err.details);    // raw response body
+    console.log(err.requestId);  // quote this to Gaian support
+    console.log(err.details);    // parsed response body, or the raw text when it is not JSON
   }
 }
 ```
@@ -451,12 +533,17 @@ v2 has two distinct error body shapes depending on which backing service handled
 | `code` | HTTP status | When |
 |--------|------------|------|
 | `UNAUTHORIZED` | 401 | Missing or invalid signature/API key |
+| `PAYMENT_REQUIRED` | 402 | Insufficient balance or payment required |
 | `FORBIDDEN` | 403 | Valid key, insufficient permissions |
 | `NOT_FOUND` | 404 | Resource does not exist |
 | `BAD_REQUEST` | 400 | Invalid request parameters |
 | `CONFLICT` | 409 | Duplicate resource or conflicting state, e.g. an already-consumed quote |
+| `UNPROCESSABLE_ENTITY` | 422 | Request understood but rejected by a business rule |
+| `RATE_LIMITED` | 429 | Too many requests — retry later |
 | `SERVER_ERROR` | 5xx | Gaian server error — retry with backoff |
 | `NETWORK_ERROR` | — | Network timeout or connection failure |
+| `INVALID_WEBHOOK_SIGNATURE` | — | `verifyWebhook` rejected a signature or timestamp |
+| `UNKNOWN` | other | Any other HTTP status |
 
 ---
 
@@ -470,7 +557,7 @@ const client = new GaianClient({
   baseUrl: 'http://localhost:4000', // override, e.g. for local proxies or tests
   fetch: myFetchImpl,        // custom fetch — how you inject timeouts/proxies/mocks
   logger: myLogger,          // optional: implement { info, error, debug }
-  debug: true,               // log request/response via the logger
+  debug: true,               // log method, URL and status via the logger (never headers or bodies)
 });
 ```
 

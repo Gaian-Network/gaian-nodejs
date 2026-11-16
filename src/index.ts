@@ -46,7 +46,10 @@ export { GaianClient } from './client';
 export type { GaianClientOptions, Environment, Logger, FetchLike } from './client';
 
 export { GaianError } from './errors';
-export type { GaianErrorCode } from './errors';
+export type { GaianErrorCode, GaianErrorInfo } from './errors';
+
+export { verifyWebhook, DEFAULT_WEBHOOK_TOLERANCE_SECONDS } from './webhook_verify';
+export type { VerifyWebhookRequest } from './webhook_verify';
 
 export type { UserResponse, PaymentResponse } from './response';
 
@@ -72,6 +75,19 @@ export {
   MarketRejected,
 } from './user_markets';
 export type { GetUserOrderRequest, GetUserOrderResponse } from './user_order';
+export type {
+  MarketKycRequirement,
+  GetMarketRequirementsRequest,
+  GetMarketRequirementsResponse,
+} from './user_market_requirements';
+export {
+  type PaymentMethodType,
+  type PaymentMethod,
+  type GetPaymentMethodsRequest,
+  type GetPaymentMethodsResponse,
+  PaymentMethodQR,
+  PaymentMethodCard,
+} from './user_payment_methods';
 
 export type { CreateWalletRequest, CreateWalletResponse } from './wallet_create';
 export type { WalletInfo, ListWalletsRequest, ListWalletsResponse } from './wallet_list';
@@ -87,6 +103,8 @@ export {
   GenderFemale,
   DocumentTypeIDCard,
   DocumentTypePassport,
+  DocumentTypeDriversLicense,
+  DocumentTypeResidencePermit,
   OccupationCSuiteExecutive,
   OccupationEmployee,
   OccupationEntrepreneur,
@@ -103,10 +121,11 @@ export {
 export type { SubmitKycRequest, SubmitKycResponse } from './kyc_submit';
 export type { UpdateKycRequest, UpdateKycResponse } from './kyc_update';
 export type { GenerateKycLinkRequest, GenerateKycLinkResponse } from './kyc_generate_link';
+export type { ImportSharedKycRequest, ImportSharedKycResponse } from './kyc_import_shared';
 
 export type { GetOrganizationBalanceRequest, GetOrganizationBalanceResponse } from './organization_balance';
 
-export type { QRInfo, ParseQrRequest, ParseQrResponse } from './payment_parse_qr';
+export { type QRInfo, type QrNetwork, type ParseQrRequest, type ParseQrResponse, QrNetworkYape, QrNetworkPlin } from './payment_parse_qr';
 export {
   type ChainID,
   type Route,
@@ -119,6 +138,9 @@ export {
   ChainBase,
   ChainArbitrum,
   ChainSolana,
+  ChainStellar,
+  ChainAvalanche,
+  ChainArc,
 } from './payment_quote';
 export type { DirectQRInfo, QuoteDirectRequest, QuoteDirectResponse } from './payment_quote_direct';
 export type { QuotePrefundRequest, QuotePrefundResponse } from './payment_quote_prefund';
@@ -153,3 +175,13 @@ export {
 
 export type { Bank, ListBanksRequest, ListBanksResponse } from './bank_list';
 export type { VerifyAccountRequest, VerifyAccountResponse } from './bank_verify_account';
+
+export type {
+  UserDailySpend,
+  UserVelocityLimit,
+  UserWeeklyLimit,
+  UserCountryLimit,
+  GetUserLimitsRequest,
+  GetUserLimitsResponse,
+} from './limits_user';
+export type { ExchangeRate, GetExchangeRatesRequest, GetExchangeRatesResponse } from './exchange_rate';

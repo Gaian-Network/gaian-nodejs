@@ -5,10 +5,12 @@ export const GenderMale: Gender = 'male';
 export const GenderFemale: Gender = 'female';
 
 /** Constrains SubmitKycRequest.type — the kind of identity document being submitted. */
-export type DocumentType = 'ID_CARD' | 'PASSPORT';
+export type DocumentType = 'ID_CARD' | 'PASSPORT' | 'DRIVERS_LICENSE' | 'RESIDENCE_PERMIT';
 
 export const DocumentTypeIDCard: DocumentType = 'ID_CARD';
 export const DocumentTypePassport: DocumentType = 'PASSPORT';
+export const DocumentTypeDriversLicense: DocumentType = 'DRIVERS_LICENSE';
+export const DocumentTypeResidencePermit: DocumentType = 'RESIDENCE_PERMIT';
 
 /** Constrains SubmitKycRequest.occupation. */
 export type OccupationCode =

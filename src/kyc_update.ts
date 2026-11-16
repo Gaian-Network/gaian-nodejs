@@ -1,5 +1,6 @@
 import type { GaianClient } from './client';
 import type { UserResponse } from './response';
+import type { DocumentType } from './kyc_enums';
 
 /**
  * Partially updates previously submitted KYC information for a user.
@@ -16,7 +17,7 @@ export interface UpdateKycRequest {
   dateOfBirth?: string;
   gender?: 'male' | 'female';
   nationality?: string;
-  type?: 'ID_CARD' | 'PASSPORT';
+  type?: DocumentType;
   issueDate?: string;
   expiryDate?: string;
   addressLine1?: string;
@@ -31,31 +32,33 @@ export interface UpdateKycRequest {
   frontIdImage?: string;
   backIdImage?: string;
   holdIdImage?: string;
+  /** KYC report document as a data URI, e.g. `data:application/pdf;base64,...`. */
+  kycReport?: string;
 }
 
-/** Mirrors the user's full KYC record back after the update is applied, alongside the resulting kycStatus. */
+/** Mirrors the user's full KYC record back after the update is applied, alongside the resulting kycStatus. A field the user never provided is null. */
 export interface UpdateKycResponse {
   userId: string;
   kycStatus: string;
-  firstName: string;
-  lastName: string;
-  email: string;
-  dateOfBirth: string;
-  gender: string;
-  nationality: string;
-  type: string;
-  nationalId: string;
-  issueDate: string;
-  expiryDate: string;
-  addressLine1: string;
-  addressLine2: string;
-  city: string;
-  state: string;
-  zipCode: string;
-  countryOfResidence: string;
-  occupation: string;
-  phoneNumber: string;
-  phoneCountryCode: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  dateOfBirth: string | null;
+  gender: string | null;
+  nationality: string | null;
+  type: string | null;
+  nationalId: string | null;
+  issueDate: string | null;
+  expiryDate: string | null;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  state: string | null;
+  zipCode: string | null;
+  countryOfResidence: string | null;
+  occupation: string | null;
+  phoneNumber: string | null;
+  phoneCountryCode: string | null;
 }
 
 /**
