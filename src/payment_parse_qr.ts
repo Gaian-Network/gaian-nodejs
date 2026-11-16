@@ -1,4 +1,5 @@
 import type { GaianClient } from './client';
+import { omitEmptyStrings } from './request';
 import type { PaymentResponse } from './response';
 
 /** Phone-payment rail for Peru. Only used when the country is PE. */
@@ -58,6 +59,6 @@ export async function parseQr(client: GaianClient, req: ParseQrRequest): Promise
   return client.execute<PaymentResponse<ParseQrResponse>>({
     method: 'POST',
     endpoint: '/api/v2/parseQr',
-    params: { ...req },
+    params: omitEmptyStrings(req, ['network', 'userId', 'email', 'walletAddress']),
   });
 }

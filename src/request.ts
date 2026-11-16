@@ -45,3 +45,17 @@ export function buildQuery(params?: Record<string, unknown>): string {
   }
   return query.toString();
 }
+
+/**
+ * Copies params without the listed keys whose value is the empty string.
+ * Other values, including false and 0, are kept.
+ *
+ * @internal
+ */
+export function omitEmptyStrings(params: object, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...params };
+  for (const key of keys) {
+    if (out[key] === '') delete out[key];
+  }
+  return out;
+}

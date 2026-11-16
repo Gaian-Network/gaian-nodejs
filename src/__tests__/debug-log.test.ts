@@ -35,4 +35,31 @@ describe('debug log redaction', () => {
     expect(log).not.toContain('quote-secret-body-value');
     expect(log).not.toContain('4111111111111111');
   });
+
+  it('logs the path of a GET request without its query string', async () => {
+    const lines: string[] = [];
+    const sink = (msg: string, ...args: unknown[]) => lines.push(JSON.stringify([msg, ...args]));
+    const logger: Logger = { info: sink, error: sink, debug: sink };
+    const client = new GaianClient({
+      apiKey: 'test-api-key',
+      secretKey: 'test-secret-key',
+      baseUrl: 'https://gw.test',
+      fetch: mockFetch as unknown as typeof fetch,
+      logger,
+      debug: true,
+    });
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ requestId: 'r1', data: {} }),
+    } as Response);
+
+    await client.getExchangeRates({ country: 'VN', settlementCurrency: 'QUERYVALUE' });
+
+    const log = lines.join('\n');
+    expect(mockFetch.mock.calls[0]?.[0]).toContain('QUERYVALUE');
+    expect(log).toContain('/api/v2/');
+    expect(log).not.toContain('QUERYVALUE');
+    expect(log).not.toContain('?');
+  });
 });

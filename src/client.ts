@@ -104,7 +104,7 @@ export interface GaianClientOptions {
   fetch?: FetchLike;
   /** Optional logger for debug output. Defaults to console. */
   logger?: Logger;
-  /** Log each request's method and URL and each response's status via the logger. Headers and bodies are never logged. Defaults to false. */
+  /** Log each request's method and path and each response's status via the logger. The query string, headers and bodies are never logged. Defaults to false. */
   debug?: boolean;
 }
 
@@ -205,7 +205,7 @@ export class GaianClient {
       Object.assign(headers, signedHeaders);
     }
 
-    this.logDebug('http request', req.method, url);
+    this.logDebug('http request', req.method, req.endpoint);
 
     let response: Response;
     try {
@@ -240,6 +240,7 @@ export class GaianClient {
         response.status,
         responseBody ?? (responseText || undefined),
         response.headers?.get('x-request-id') ?? undefined,
+        responseText,
       );
     }
 

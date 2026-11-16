@@ -36,6 +36,8 @@ export interface GaianErrorInfo {
   apiCode?: string;
   /** Request id from the response body, or from the `X-Request-ID` response header. */
   requestId?: string;
+  /** Response body exactly as received, before any JSON parsing. */
+  body?: string;
 }
 
 /**
@@ -65,6 +67,8 @@ export class GaianError extends Error {
   readonly apiCode?: string;
   /** Request id to quote to Gaian support. */
   readonly requestId?: string;
+  /** Raw response body text of an API error, also when it is not JSON. May hold personal data: do not log it whole. */
+  readonly body?: string;
 
   constructor(message: string, code: GaianErrorCode, statusCode?: number, details?: unknown, info?: GaianErrorInfo) {
     super(message);
@@ -74,15 +78,17 @@ export class GaianError extends Error {
     if (details !== undefined) this.details = details;
     if (info?.apiCode !== undefined) this.apiCode = info.apiCode;
     if (info?.requestId !== undefined) this.requestId = info.requestId;
+    if (info?.body !== undefined) this.body = info.body;
   }
 
   /** @internal */
-  static fromStatus(status: number, body: unknown, headerRequestId?: string): GaianError {
+  static fromStatus(status: number, body: unknown, headerRequestId?: string, rawBody?: string): GaianError {
     const fields = readErrorBody(body);
     const info: GaianErrorInfo = {};
     if (fields.apiCode !== undefined) info.apiCode = fields.apiCode;
     const requestId = fields.requestId ?? headerRequestId;
     if (requestId) info.requestId = requestId;
+    if (rawBody !== undefined) info.body = rawBody;
 
     return new GaianError(fields.message ?? `HTTP ${status}`, statusToCode(status), status, body, info);
   }

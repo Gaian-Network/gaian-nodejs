@@ -37,6 +37,22 @@ describe('errors shapes', () => {
     expect(err.message).toBe('user not found');
     expect(err.requestId).toBe('req-hdr-1');
     expect(err.details).toEqual(body);
+    expect(err.body).toBe(JSON.stringify(body));
+  });
+
+  it('keeps the raw body text of a non-JSON error and of an empty one', async () => {
+    respond(502, '<html>Bad Gateway</html>');
+    expect((await catchError()).body).toBe('<html>Bad Gateway</html>');
+
+    respond(503, '');
+    expect((await catchError()).body).toBe('');
+  });
+
+  it('has no body on a network error', async () => {
+    mockFetch.mockRejectedValueOnce(new Error('boom'));
+    const err = await catchError();
+    expect(err.code).toBe('NETWORK_ERROR');
+    expect(err.body).toBeUndefined();
   });
 
   it('payments body exposes the service error code and the body request id', async () => {

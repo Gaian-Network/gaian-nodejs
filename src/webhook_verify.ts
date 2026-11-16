@@ -14,7 +14,7 @@ export interface VerifyWebhookRequest {
   timestamp: string;
   /** The request body exactly as received, before any JSON parsing. */
   body: string | Buffer;
-  /** Maximum accepted clock distance in seconds, past or future. Defaults to 300. */
+  /** Maximum accepted clock distance in seconds, past or future. Defaults to 300; a value that is not a finite number above 0 also means 300. */
   toleranceSeconds?: number;
 }
 
@@ -52,7 +52,9 @@ export function verifyWebhook(req: VerifyWebhookRequest): void {
 
   if (received.length !== expected.length || !timingSafeEqual(received, expected)) reject('signature mismatch');
 
-  const tolerance = req.toleranceSeconds ?? DEFAULT_WEBHOOK_TOLERANCE_SECONDS;
+  const given = req.toleranceSeconds;
+  const tolerance =
+    typeof given === 'number' && Number.isFinite(given) && given > 0 ? given : DEFAULT_WEBHOOK_TOLERANCE_SECONDS;
   const age = Math.floor(Date.now() / 1000) - Number(req.timestamp);
   if (Math.abs(age) > tolerance) reject('timestamp outside tolerance');
 }

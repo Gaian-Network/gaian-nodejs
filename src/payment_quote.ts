@@ -1,4 +1,5 @@
 import type { GaianClient } from './client';
+import { omitEmptyStrings } from './request';
 import type { PaymentResponse } from './response';
 import type { QRInfo, QrNetwork } from './payment_parse_qr';
 
@@ -92,6 +93,6 @@ export async function quote(client: GaianClient, req: QuoteRequest): Promise<Pay
   return client.execute<PaymentResponse<QuoteResponse>>({
     method: 'POST',
     endpoint: '/api/v2/quote',
-    params: { ...req },
+    params: omitEmptyStrings(req, ['network', 'userId', 'walletAddress', 'email', 'fromAddress']),
   });
 }

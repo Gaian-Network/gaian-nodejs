@@ -1,4 +1,5 @@
 import type { GaianClient } from './client';
+import { omitEmptyStrings } from './request';
 import type { PaymentResponse } from './response';
 import type { QuoteDirectResponse } from './payment_quote_direct';
 
@@ -46,6 +47,6 @@ export async function quoteDirectPrefund(
   return client.execute<PaymentResponse<QuoteDirectPrefundResponse>>({
     method: 'POST',
     endpoint: '/api/v2/quote/direct/prefund',
-    params: { ...req },
+    params: omitEmptyStrings(req, ['walletAddress', 'userId', 'email']),
   });
 }

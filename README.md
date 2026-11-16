@@ -490,6 +490,8 @@ app.post('/gaian/webhook', express.raw({ type: 'application/json' }), (req, res)
 });
 ```
 
+Gaian can deliver the same event more than once. Each delivery carries an `X-Gaian-Delivery` header: store the ids you have processed, and skip a delivery whose id you have already seen.
+
 ---
 
 ## Response envelopes
@@ -521,10 +523,13 @@ try {
     console.log(err.statusCode); // 404
     console.log(err.message);    // API error message
     console.log(err.requestId);  // quote this to Gaian support
-    console.log(err.details);    // parsed response body, or the raw text when it is not JSON
+    // err.details: parsed response body, or the raw text when it is not JSON
+    // err.body:    raw response body text
   }
 }
 ```
+
+Do not write `err.details` or `err.body` to your logs as a whole. An error body can repeat request data, including personal data. Log `code`, `apiCode`, `statusCode`, `message` and `requestId`.
 
 v2 has two distinct error body shapes depending on which backing service handled the request — the SDK handles both transparently:
 - User/KYC/Wallet/Organization endpoints: flat `{message}`.
@@ -557,7 +562,7 @@ const client = new GaianClient({
   baseUrl: 'http://localhost:4000', // override, e.g. for local proxies or tests
   fetch: myFetchImpl,        // custom fetch — how you inject timeouts/proxies/mocks
   logger: myLogger,          // optional: implement { info, error, debug }
-  debug: true,               // log method, URL and status via the logger (never headers or bodies)
+  debug: true,               // log method, path and status via the logger (never the query string, headers or bodies)
 });
 ```
 

@@ -71,6 +71,16 @@ describe('verifyWebhook', () => {
     expect(call({ toleranceSeconds: 60 })).not.toThrow();
   });
 
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    'falls back to 300 s when toleranceSeconds is %s',
+    (toleranceSeconds) => {
+      vi.setSystemTime((NOW + 300) * 1000);
+      expect(call({ toleranceSeconds })).not.toThrow();
+      vi.setSystemTime((NOW + 301) * 1000);
+      expect(call({ toleranceSeconds })).toThrow();
+    },
+  );
+
   it('throws a GaianError with code INVALID_WEBHOOK_SIGNATURE', () => {
     expect(call({ signature: 'sha256=' + '0'.repeat(64) })).toThrow(
       expect.objectContaining({ name: 'GaianError', code: 'INVALID_WEBHOOK_SIGNATURE' }),

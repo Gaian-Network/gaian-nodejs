@@ -95,6 +95,57 @@ describe('parseQr identity', () => {
   });
 });
 
+describe('empty optional strings', () => {
+  const empty = { userId: '', walletAddress: '', email: '' };
+
+  it('quote drops empty identity, network and fromAddress and keeps amount 0', async () => {
+    mockOk({ success: true, data: {} });
+    await makeClient().quote({
+      qrString: 'qr',
+      amount: 0,
+      chainId: 1,
+      settlementCurrency: 'USDC',
+      network: '' as never,
+      fromAddress: '',
+      ...empty,
+    });
+    expect(bodyOf()).toEqual({ qrString: 'qr', amount: 0, chainId: 1, settlementCurrency: 'USDC' });
+  });
+
+  it('quotePrefund drops empty identity and network', async () => {
+    mockOk({ success: true, data: {} });
+    await makeClient().quotePrefund({ qrString: 'qr', amount: 1, settlementCurrency: 'USDC', network: '' as never, ...empty });
+    expect(bodyOf()).toEqual({ qrString: 'qr', amount: 1, settlementCurrency: 'USDC' });
+  });
+
+  it('quoteDirect drops empty identity and fromAddress', async () => {
+    mockOk({ success: true, data: {} });
+    await makeClient().quoteDirect({
+      accountNumber: '1',
+      code: 'VCB',
+      amount: 1,
+      country: 'VN',
+      chainId: 1,
+      settlementCurrency: 'USDC',
+      fromAddress: '',
+      ...empty,
+    });
+    expect(bodyOf()).toEqual({ accountNumber: '1', code: 'VCB', amount: 1, country: 'VN', chainId: 1, settlementCurrency: 'USDC' });
+  });
+
+  it('quoteDirectPrefund drops empty identity', async () => {
+    mockOk({ success: true, data: {} });
+    await makeClient().quoteDirectPrefund({ accountNumber: '1', code: 'VCB', amount: 1, country: 'VN', settlementCurrency: 'USDC', ...empty });
+    expect(bodyOf()).toEqual({ accountNumber: '1', code: 'VCB', amount: 1, country: 'VN', settlementCurrency: 'USDC' });
+  });
+
+  it('parseQr drops empty identity and network and keeps set ones', async () => {
+    mockOk({ success: true, data: {} });
+    await makeClient().parseQr({ qrString: 'qr', network: '' as never, userId: '', email: '', walletAddress: '0xabc' });
+    expect(bodyOf()).toEqual({ qrString: 'qr', walletAddress: '0xabc' });
+  });
+});
+
 describe('response fields', () => {
   it('quote exposes settlementBaseUsd and tenantFeeUsd', async () => {
     mockOk({ success: true, requestId: 'r1', data: { quoteId: 'q1', settlementBaseUsd: '10.00', tenantFeeUsd: '0.10' } });
