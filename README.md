@@ -38,6 +38,7 @@ TypeScript SDK for the [Gaian Network](https://gaian.network) **v2 API** — a s
 - [Response envelopes](#response-envelopes)
 - [Error handling](#error-handling)
 - [Configuration](#configuration)
+- [Upgrading from 2.0.0](#upgrading-from-200)
 - [Requirements](#requirements)
 - [License](#license)
 
@@ -565,6 +566,17 @@ const client = new GaianClient({
   debug: true,               // log method, path and status via the logger (never the query string, headers or bodies)
 });
 ```
+
+---
+
+## Upgrading from 2.0.0
+
+2.1.0 fixes request signing and adds endpoints. Two changes can need edits in your code:
+
+- Response types now match what the API returns. On `User`, every field except `id` is optional or `null`. On `UpdateKycResponse`, every KYC field can be `null`. Some order fields from `listUserOrders` are optional, and `walletAddress` on the organization balance can be `null`. TypeScript reports each place that reads these fields without a check. The values at runtime are the same as in 2.0.0.
+- HTTP 402, 422 and 429 now give `err.code` `PAYMENT_REQUIRED`, `UNPROCESSABLE_ENTITY` and `RATE_LIMITED`. In 2.0.0 they were `UNKNOWN`. Update any branch that matched `UNKNOWN` for these statuses.
+
+Empty strings in a request body are no longer sent.
 
 ---
 
